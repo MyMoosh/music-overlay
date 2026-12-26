@@ -1,0 +1,7 @@
+bin/
+*.user
+.vs/
+*.exe
+*.pdb
+appearance.txt
+overlay-position.txt
