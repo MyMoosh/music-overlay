@@ -261,13 +261,7 @@ class Mini:Form{
  if(!IsWindowVisible(panel))saved.show=7;
  SetWindowPlacement(panel,ref saved);}
  panel=IntPtr.Zero;}
- static string MusicLink(){
- foreach(var folder in new[]{Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolder.Programs,Environment.SpecialFolder.CommonDesktopDirectory,Environment.SpecialFolder.CommonPrograms}){
- string root=Environment.GetFolderPath(folder);if(String.IsNullOrEmpty(root))continue;
- foreach(string sub in new[]{"","Chrome Apps","Chrome Uygulamaları"}){
- var path=Path.Combine(root,sub,"YouTube Music.lnk");
- if(File.Exists(path))return path;}}
- return null;}
+
  [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
  static void FocusMusicSearch(IntPtr h){
  bool invoked=false;
@@ -317,9 +311,9 @@ class Mini:Form{
  try{
  var h=Locate();
  if(h==IntPtr.Zero){
- var link=MusicLink();
+ var link=MusicLaunch.Find();
  if(link==null){Process.Start(new ProcessStartInfo("https://music.youtube.com/"){UseShellExecute=true});return;}
- Process.Start(new ProcessStartInfo(link){UseShellExecute=true});
+ Process.Start(link);
  for(int i=0;i<60&&!IsDisposed&&h==IntPtr.Zero;i++){await System.Threading.Tasks.Task.Delay(250);h=Locate();}}
  if(h==IntPtr.Zero||IsDisposed)return;
  if(!showOnly&&!searchPending&&panel==h&&IsWindowVisible(h)&&!IsIconic(h)){ClosePanel(true);return;}
