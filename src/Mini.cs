@@ -35,6 +35,7 @@ class Mini:Form{
  try{Application.Run(ui);}finally{if(listener!=null)listener.Unregister(null);}
  }}}
  Mini(){
+ SetStyle(ControlStyles.Selectable,false);
  Text="YouTube Music Mini";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;DoubleBuffered=true;StartPosition=FormStartPosition.Manual;
  BackColor=Color.FromArgb(27,26,33);TopMost=true;ClientSize=new Size(198,48);
  var b=Screen.PrimaryScreen.WorkingArea;Location=new Point(b.Left+12,b.Top+12);
@@ -162,8 +163,13 @@ class Mini:Form{
  delegate void EventProc(IntPtr hook,uint ev,IntPtr h,int obj,int child,uint tid,uint time);
  [DllImport("user32.dll")]static extern IntPtr SetWinEventHook(uint first,uint last,IntPtr dll,EventProc proc,uint pid,uint tid,uint flags);
  [DllImport("user32.dll")]static extern bool UnhookWinEvent(IntPtr hook);
+ const int WS_EX_NOACTIVATE=0x08000000,WM_MOUSEACTIVATE=0x21,MA_NOACTIVATE=3;
  class DownButton:Form{
- public DownButton(){Text="Music Mini - Küçült";ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;TopMost=true;DoubleBuffered=true;BackColor=Color.FromArgb(33,33,35);Cursor=Cursors.Hand;}
+ protected override CreateParams CreateParams{get{var cp=base.CreateParams;cp.ExStyle|=WS_EX_NOACTIVATE;return cp;}}
+ protected override void WndProc(ref Message m){
+ if(m.Msg==WM_MOUSEACTIVATE){m.Result=new IntPtr(MA_NOACTIVATE);return;}
+ base.WndProc(ref m);}
+ public DownButton(){SetStyle(ControlStyles.Selectable,false);Text="Music Mini - Küçült";ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;TopMost=true;DoubleBuffered=true;BackColor=Color.FromArgb(33,33,35);Cursor=Cursors.Hand;}
  protected override bool ShowWithoutActivation{get{return true;}}
  protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);BackColor=Color.FromArgb(76,57,65);}
  protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);BackColor=Color.FromArgb(33,33,35);}
@@ -191,7 +197,7 @@ class Mini:Form{
  down.MouseUp+=(o,e)=>{if(e.Button!=MouseButtons.Left||!down.ClientRectangle.Contains(e.Location))return;if(panel!=IntPtr.Zero&&Locate()==panel)ClosePanel(true);else RemoveButton();};
  uint pid;uint thread=GetWindowThreadProcessId(panel,out pid);
  callback=(hook,ev,h,obj,child,tid,time)=>{if(h!=panel||obj!=0||child!=0)return;
- if(ev==0x8001){RemoveButton();panel=IntPtr.Zero;}
+ if(ev==0x8001){markedPanel=gameBehind=IntPtr.Zero;RemoveButton();panel=IntPtr.Zero;}
  else if(ev==0x8002||ev==0x8003||ev==0x800B)PositionButton();};
  watch=SetWinEventHook(0x8001,0x800B,IntPtr.Zero,callback,pid,thread,0);
  PositionButton();}
@@ -213,12 +219,45 @@ class Mini:Form{
  y=Math.Max(b.Top,Math.Min(widget.Top+widget.Height/2-h/2,b.Bottom-h));
  }
  return new Rectangle(x,y,w,h);}
+ [ComImport,Guid("602D4995-B13A-429B-A66E-1935E44F4317"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface ITaskbarList2{
+ void HrInit();
+ void AddTab(IntPtr h);
+ void DeleteTab(IntPtr h);
+ void ActivateTab(IntPtr h);
+ void SetActiveAlt(IntPtr h);
+ void MarkFullscreenWindow(IntPtr h,[MarshalAs(UnmanagedType.Bool)]bool full);}
+ [DllImport("user32.dll")]static extern IntPtr GetShellWindow();
+ [DllImport("user32.dll")]static extern IntPtr GetDesktopWindow();
+ [DllImport("user32.dll")]static extern bool GetClientRect(IntPtr h,out BoundsData r);
+ [DllImport("user32.dll")]static extern bool ClientToScreen(IntPtr h,ref Point p);
+ IntPtr gameBehind,markedPanel;
+ static bool CoversDisplay(Rectangle bounds,Point origin,int w,int h){
+ return Math.Abs(origin.X-bounds.Left)<=3&&Math.Abs(origin.Y-bounds.Top)<=3&&Math.Abs(w-bounds.Width)<=4&&Math.Abs(h-bounds.Height)<=4;}
+ bool FullscreenBehind(IntPtr h){
+ if(h==IntPtr.Zero||h==Handle||h==panel||h==GetShellWindow()||h==GetDesktopWindow()||!IsWindowVisible(h)||IsIconic(h))return false;
+ BoundsData rect;Point origin=Point.Empty;
+ if(!GetClientRect(h,out rect)||!ClientToScreen(h,ref origin))return false;
+ var screen=Screen.FromControl(this);
+ return Screen.FromHandle(h).DeviceName==screen.DeviceName&&CoversDisplay(screen.Bounds,origin,rect.r,rect.b);}
+ static bool MarkMusic(IntPtr h,bool full){
+ ITaskbarList2 shell=null;
+ try{shell=(ITaskbarList2)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11d0-958A-006097C9A090")));
+ shell.HrInit();shell.MarkFullscreenWindow(h,full);return true;}
+ catch(Exception){return false;}
+ finally{if(shell!=null)Marshal.ReleaseComObject(shell);}}
+ void ResetMusicMark(){
+ if(markedPanel!=IntPtr.Zero){MarkMusic(markedPanel,false);markedPanel=IntPtr.Zero;}
+ gameBehind=IntPtr.Zero;}
  void ClosePanel(bool hide){
+ var previousGame=gameBehind;
+ bool restore=hide&&GetForegroundWindow()==panel&&FullscreenBehind(previousGame);
 
  RemoveButton();
  if(panel!=IntPtr.Zero&&panel==Locate()){
  SetWindowPos(panel,new IntPtr(-2),0,0,0,0,19);
- if(hide){ShowWindow(panel,0);return;}
+ if(hide){ShowWindow(panel,0);ResetMusicMark();if(restore&&GetForegroundWindow()!=previousGame)SetForegroundWindow(previousGame);return;}
+ ResetMusicMark();
  if(!IsWindowVisible(panel))saved.show=7;
  SetWindowPlacement(panel,ref saved);}
  panel=IntPtr.Zero;}
@@ -272,6 +311,9 @@ class Mini:Form{
  async void OpenMusic(bool showOnly=false,bool search=false){
  if(search)searchPending=true;
  if(busy)return;busy=true;
+ var prior=GetForegroundWindow();
+ var background=prior==panel?gameBehind:prior;
+ bool fromGame=FullscreenBehind(background);
  try{
  var h=Locate();
  if(h==IntPtr.Zero){
@@ -285,10 +327,13 @@ class Mini:Form{
  var b=Screen.FromControl(this).WorkingArea;
  var target=FitPanel(b,Bounds,518,530);
  int x=target.X,y=target.Y,w=target.Width,height=target.Height;
+ if(!fromGame||markedPanel!=h)ResetMusicMark();
+ if(fromGame){gameBehind=background;if(MarkMusic(h,true))markedPanel=h;}
  ShowWindow(h,9);SetWindowPos(h,new IntPtr(-1),x,y,w,height,64);SetForegroundWindow(h);InstallButton();
+ if(fromGame&&MarkMusic(h,true))markedPanel=h;
  try{await FitMusicContent(h);}catch{}
  if(panel!=h||IsDisposed)return;
- if(searchPending){await System.Threading.Tasks.Task.Run(()=>FocusMusicSearch(h));if(!IsDisposed&&panel==h)PositionButton();}
+ if(searchPending){await System.Threading.Tasks.Task.Run(()=>FocusMusicSearch(h));if(!IsDisposed&&panel==h){PositionButton();if(markedPanel==h&&GetForegroundWindow()==h)MarkMusic(h,true);}}
  }catch{artist="YouTube Music açılamadı";RenderGlass();}finally{busy=false;searchPending=false;}}
  [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
  [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
@@ -473,6 +518,7 @@ class Mini:Form{
  readonly ToolStripMenuItem fixItem=new ToolStripMenuItem("Konumu sabitle");
  readonly ToolStripMenuItem gameItem=new ToolStripMenuItem("Oyun kilidi     Alt+K");
  protected override void WndProc(ref Message m){
+ if(m.Msg==WM_MOUSEACTIVATE){m.Result=new IntPtr(MA_NOACTIVATE);return;}
  if(m.Msg==0x312&&m.WParam.ToInt32()==73){PressLock(GetMessageTime(),true);return;}
  if(game&&m.Msg==0x84){m.Result=new IntPtr(-1);return;}
  base.WndProc(ref m);}
@@ -578,7 +624,7 @@ class Mini:Form{
  if(vol!=v)SetVolume(v);}
  protected override void OnMouseWheel(MouseEventArgs e){
  if(e.Y>=Scaled(48)&&e.X>=Scaled(226)&&vol>=0){SetVolume(Math.Max(0,Math.Min(100,vol+Math.Sign(e.Delta)*3)));}else base.OnMouseWheel(e);}
- protected override CreateParams CreateParams{get{var cp=base.CreateParams;cp.ExStyle|=0x80000;return cp;}}
+ protected override CreateParams CreateParams{get{var cp=base.CreateParams;cp.ExStyle|=0x80000|WS_EX_NOACTIVATE;return cp;}}
  [DllImport("user32.dll",SetLastError=true)]static extern bool UpdateLayeredWindow(IntPtr h,IntPtr dest,ref Point loc,ref Size size,IntPtr src,ref Point origin,int key,ref int blend,int flags);
  [DllImport("gdi32.dll")]static extern IntPtr CreateCompatibleDC(IntPtr h);
  [DllImport("gdi32.dll")]static extern IntPtr SelectObject(IntPtr h,IntPtr obj);
