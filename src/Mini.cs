@@ -592,13 +592,15 @@ class Mini:Form{
  }
  }finally{sending=false;}}
  protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);e=Logical(e);if(game)return;drag=e.Location;start=Cursor.Position;moved=false;if(e.Button==MouseButtons.Left&&drag.Y>=48){if(drag.X<36){Skip(-1);return;}if(drag.X>70&&drag.X<102){Skip(1);return;}if(drag.X>=226)SetLevel(e.X);else if(drag.X>=102&&canSeek){scrubSession=session;scrubRevision=revision;scrub=true;PreviewTime(e.X);}}}
- protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=Logical(e);if(game)return;if(scrub&&e.Button==MouseButtons.Left){PreviewTime(e.X);return;}if(e.Button==MouseButtons.Left&&drag.Y>=48&&drag.X>=226){SetLevel(e.X);return;}if(!fixedPlace&&e.Button==MouseButtons.Left&&drag.Y<48&&drag.X<194&&(moved||Math.Abs(Cursor.Position.X-start.X)>4||Math.Abs(Cursor.Position.Y-start.Y)>4)){moved=true;var area=Screen.FromPoint(Cursor.Position).WorkingArea;Location=new Point(Math.Max(area.Left,Math.Min(area.Right-Width,Left+Scaled(e.X-drag.X))),Math.Max(area.Top,Math.Min(area.Bottom-Height,Top+Scaled(e.Y-drag.Y))));home=Location;}}
+ protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=Logical(e);if(game)return;if(scrub&&e.Button==MouseButtons.Left){PreviewTime(e.X);return;}if(e.Button==MouseButtons.Left&&drag.Y>=48&&drag.X>=226){SetLevel(e.X);return;}if(!fixedPlace&&e.Button==MouseButtons.Left&&drag.Y<48&&drag.X<182&&(moved||Math.Abs(Cursor.Position.X-start.X)>4||Math.Abs(Cursor.Position.Y-start.Y)>4)){moved=true;var area=Screen.FromPoint(Cursor.Position).WorkingArea;Location=new Point(Math.Max(area.Left,Math.Min(area.Right-Width,Left+Scaled(e.X-drag.X))),Math.Max(area.Top,Math.Min(area.Bottom-Height,Top+Scaled(e.Y-drag.Y))));home=Location;}}
+ static bool CloseHit(Point p){return new Rectangle(279,10,30,30).Contains(p);}
  protected override async void OnMouseUp(MouseEventArgs e){
  base.OnMouseUp(e);bool inside=ClientRectangle.Contains(e.Location);e=Logical(e);if(game)return;if(moved){SaveHome();moved=false;if(!inside)Expand(false);return;}if(scrub&&e.Button==MouseButtons.Left){FinishTime(e.X);if(!inside)Expand(false);return;}if(!inside){Expand(false);return;}if(drag.Y>=48&&drag.X>=102)return;if(e.Button!=MouseButtons.Left)return;
- if(drag.Y<48&&drag.X>=194&&drag.X<232){ShowSettings();return;}
- if(drag.Y<48&&drag.X>=232&&drag.X<271){TogglePlace();return;}
+ if(drag.Y<48&&drag.X>=182&&drag.X<214){ShowSettings();return;}
+ if(drag.Y<48&&drag.X>=214&&drag.X<246){TogglePlace();return;}
 
- if(drag.Y<48){OpenMusic(drag.X>=271,drag.X>=271);return;}
+ if(drag.Y<48&&drag.X>=278){if(expanded&&CloseHit(drag)&&CloseHit(e.Location))Close();return;}
+ if(drag.Y<48){OpenMusic(drag.X>=246,drag.X>=246);return;}
  if(drag.X<36||drag.X>70||e.Y<48||e.X<36||e.X>70)return;
  if(session==null&&waiting==null){OpenMusic();return;}
  if(waiting!=null)return;try{if(!await RunOp(session.TryTogglePlayPauseAsync()))SelectMusic();}catch{SelectMusic();}}
@@ -700,9 +702,11 @@ class Mini:Form{
  using(var grad=new LinearGradientBrush(new Rectangle(x,y,36,36),A(255,0xff8fa7),A(255,0xe32461),65f))g.FillPath(grad,tile);
  g.FillPolygon(Brushes.White,new[]{new Point(x+14,y+10),new Point(x+14,y+26),new Point(x+26,y+18)});}}
  using(var p=new Pen(A(120,0xffffff),.8f))g.DrawPath(p,tile);}
- LabelGlass(g,title,expanded?50:48,expanded?6:5,expanded?144:(game?118:141),14,true,255);
- LabelGlass(g,artist,expanded?50:48,expanded?23:22,expanded?144:(game?118:141),12,false,216);
+ LabelGlass(g,title,expanded?50:48,expanded?6:5,expanded?131:(game?118:141),14,true,255);
+ LabelGlass(g,artist,expanded?50:48,expanded?23:22,expanded?131:(game?118:141),12,false,216);
  if(expanded){
+ var header=g.Save();
+ g.TranslateTransform(198,25);g.ScaleTransform(32f/38,32f/38);g.TranslateTransform(-213,-25);
  Lens(g,197,9,32,32,16,38);
  using(var cog=new Pen(Color.White,1.6f)){
  cog.LineJoin=LineJoin.Round;
@@ -720,6 +724,11 @@ class Mini:Form{
  g.DrawLine(pinPen,251,27,251,33);}
  Lens(g,273,9,32,32,16,38);
  using(var p=new Pen(Color.White,1.7f)){p.EndCap=LineCap.Round;g.DrawEllipse(p,282,18,11,11);g.DrawLine(p,292,28,297,33);}
+ g.Restore(header);
+ Lens(g,280.5f,11.5f,27,27,13.5f,55);
+ using(var tint=new SolidBrush(A(90,0xd83152)))g.FillEllipse(tint,281,12,26,26);
+ using(var cross=new Pen(Color.White,1.9f)){cross.StartCap=cross.EndCap=LineCap.Round;
+ g.DrawLine(cross,289.5f,20.5f,298.5f,29.5f);g.DrawLine(cross,298.5f,20.5f,289.5f,29.5f);}
  g.TranslateTransform(0,3);Lens(g,37,50,32,32,16,64);
  using(var b=new LinearGradientBrush(new Rectangle(38,51,30,30),Color.White,A(230,0xcde4fc),70f))g.FillEllipse(b,39,52,28,28);
  using(var ink=new SolidBrush(A(255,0x212a39))){
