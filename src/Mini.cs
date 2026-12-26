@@ -1,0 +1,697 @@
+﻿using System.Windows.Automation;
+using System.Runtime.InteropServices;
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+using System.Diagnostics;
+using System.IO;
+using Windows.Media.Control;
+using S=Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
+class Mini:Form{
+ static System.Threading.Tasks.Task<T> RunOp<T>(Windows.Foundation.IAsyncOperation<T> op){
+ var t=new System.Threading.Tasks.TaskCompletionSource<T>();
+ op.Completed=(x,y)=>{try{t.SetResult(x.GetResults());}catch(Exception ex){t.TrySetException(ex);}};
+ return t.Task;}
+ GlobalSystemMediaTransportControlsSessionManager manager;
+ S session;
+ string title="YouTube Music", artist="Açmak için oynat'a bas", source="";
+ bool playing;
+ Image cover;
+ int revision;
+ Point drag;
+ string pos=Path.Combine(Application.StartupPath,"overlay-position.txt");
+ [STAThread] static void Main(string[] args){
+ bool first, silent=Array.IndexOf(args,"--background")>=0;
+ using(var signal=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,"Local\\MusicMini.OpenMusic.26"))
+ using(var m=new System.Threading.Mutex(true,"Local\\MusicMini.Widget.1",out first)){
+ if(!first){if(!silent)signal.Set();return;}
+ Application.EnableVisualStyles();
+ using(var ui=new Mini()){
+ System.Threading.RegisteredWaitHandle listener=null;
+ ui.Shown+=(o,e)=>{
+ listener=System.Threading.ThreadPool.RegisterWaitForSingleObject(signal,(state,timedOut)=>ui.Post(()=>ui.OpenMusic(true)),null,-1,false);
+ if(!silent)ui.OpenMusic(true);};
+ try{Application.Run(ui);}finally{if(listener!=null)listener.Unregister(null);}
+ }}}
+ Mini(){
+ Text="YouTube Music Mini";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;DoubleBuffered=true;StartPosition=FormStartPosition.Manual;
+ BackColor=Color.FromArgb(27,26,33);TopMost=true;ClientSize=new Size(198,48);
+ var b=Screen.PrimaryScreen.WorkingArea;Location=new Point(b.Left+12,b.Top+12);
+ try{var a=File.ReadAllLines(pos);var p=new Point(int.Parse(a[0]),int.Parse(a[1]));if(Screen.FromPoint(p).WorkingArea.Contains(new Rectangle(p,Size)))Location=p;fixedPlace=a.Length>2&&a[2]=="1";}catch{}
+
+
+ home=Location;LoadPrefs();FormClosing+=(o,e)=>ClosePanel(false);
+ clock.Tick+=(o,e)=>{if(!scrub){UpdateTime();RenderGlass();}};FormClosed+=(o,e)=>{clock.Dispose();DropLayer();if(cover!=null)cover.Dispose();};Expand(false);
+ var menu=new ContextMenuStrip();menu.Items.Add("Mini pencereyi aç / gizle",null,(o,e)=>OpenMusic());
+ var pin=new ToolStripMenuItem("Her zaman üstte"){CheckOnClick=true,Checked=true};pin.CheckedChanged+=(o,e)=>TopMost=pin.Checked;menu.Items.Add(pin);
+ menu.Items.Add("Kapat",null,(o,e)=>Close());ContextMenuStrip=menu; menu.Items.Insert(1,new ToolStripMenuItem("Görev çubuğuna geri getir",null,(o,e)=>{ClosePanel(false);var h=Locate();if(h!=IntPtr.Zero&&!IsWindowVisible(h))ShowWindow(h,7);}));
+ menu.Items.Insert(0,fixItem);fixItem.Checked=fixedPlace;fixItem.Click+=(o,e)=>TogglePlace();
+ menu.Items.Insert(1,gameItem);gameItem.Click+=(o,e)=>ToggleGame();
+ menu.Items.Insert(2,Preferences());menu.Items.Insert(3,new ToolStripSeparator());
+ StyleMenu(menu);
+ Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);rescue.Icon=Icon;rescue.Text="Music Mini • Oyun kilidini kaldır";
+ rescue.MouseClick+=(o,e)=>{if(game)ToggleGame();};
+ FormClosed+=(o,e)=>{keysReady=false;if(registered)UnregisterHotKey(Handle,73);keyCheck.Dispose();rescue.Dispose();};
+ Shown+=async(o,e)=>{keysReady=true;BindKeys();
+ 
+ RenderGlass();try{manager=await RunOp(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());manager.SessionsChanged+=(x,y)=>Post(SelectMusic);manager.CurrentSessionChanged+=(x,y)=>Post(SelectMusic);SelectMusic();}catch{Text="Media error";artist="Medya erişimi yok";RenderGlass();}};
+ }
+ void Post(Action a){try{BeginInvoke(a);}catch{}}
+ void SelectMusic(){
+ try{
+ S next=null;int n=0;
+ foreach(var s in manager.GetSessions()){
+ string id=s.SourceAppUserModelId.ToLowerInvariant();
+ if(id.Contains("cinhimbnkkaeohfgghhklpknlkffjgod")||id.EndsWith("_crx_cinhimbnkkghhklpknlkffjgod") || id.Contains("youtubemusic")){next=s;n=1;break;}
+ 
+ }if(n!=1)next=null;
+ if(session!=null){session.MediaPropertiesChanged-=Info;session.PlaybackInfoChanged-=State;}
+ session=next;
+ if(session!=null){session.MediaPropertiesChanged+=Info;session.PlaybackInfoChanged+=State;}
+ RefreshSong();Playback();
+ }catch{}}
+ void Info(S s,MediaPropertiesChangedEventArgs a){Post(RefreshSong);}
+ void State(S s,PlaybackInfoChangedEventArgs a){Post(Playback);}
+ void Playback(){if(session==null&&source.Length>0)return;try{playing=session!=null&&session.GetPlaybackInfo().PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;clock.Enabled=expanded&&playing;if(expanded&&!scrub)UpdateTime();RenderGlass();}catch{}}
+ System.Threading.Tasks.TaskCompletionSource<S> waiting;
+ async void HoldTrack(){
+ if(waiting!=null)return;
+ var gate=new System.Threading.Tasks.TaskCompletionSource<S>();waiting=gate;
+ canSeek=false;
+ await System.Threading.Tasks.Task.Delay(4000);
+ if(IsDisposed||waiting!=gate)return;
+ SelectMusic();
+ if(waiting!=gate)return;
+ waiting=null;gate.TrySetResult(null);
+ if(session!=null)return;
+ if(cover!=null){cover.Dispose();cover=null;}
+ title="YouTube Music";artist="Açmak için oynat’a bas";source="";Text="YouTube Music Mini";
+ playing=false;clock.Stop();duration=elapsed=0;RenderGlass();}
+ void ResumeTrack(){
+ var gate=waiting;waiting=null;if(gate!=null)gate.TrySetResult(session);}
+ async void RefreshSong(){
+ int i=++revision;
+ if(session==null){if(source.Length>0)HoldTrack();return;}
+ ResumeTrack();
+ try{var data=await RunOp(session.TryGetMediaPropertiesAsync());if(i!=revision||IsDisposed)return;
+ if(data==null||string.IsNullOrWhiteSpace(data.Title))return;
+ source=session.SourceAppUserModelId.ToLowerInvariant().Contains("cinhimb")?"YOUTUBE MUSIC":"CHROME";
+ title=data.Title;artist=data.Artist;Text=title+" / "+artist;RenderGlass();
+ for(int attempt=0;attempt<4;attempt++){
+ if(attempt>0){
+ await System.Threading.Tasks.Task.Delay(attempt==1?350:attempt==2?750:1400);
+ if(i!=revision||IsDisposed||session==null)return;
+ data=await RunOp(session.TryGetMediaPropertiesAsync());
+ if(i!=revision||IsDisposed||data==null||data.Title!=title||data.Artist!=artist)return;}
+ if(data.Thumbnail==null)continue;
+ try{
+ using(var stream=await RunOp(data.Thumbnail.OpenReadAsync()))
+ using(var reader=new Windows.Storage.Streams.DataReader(stream)){
+ if(i!=revision||IsDisposed)return;
+ if(stream.Size==0||stream.Size>5000000)continue;
+ var bytes=new byte[(int)await RunOp(reader.LoadAsync((uint)stream.Size))];
+ if(i!=revision||IsDisposed)return;
+ reader.ReadBytes(bytes);
+ using(var st=new MemoryStream(bytes))using(var img=Image.FromStream(st)){
+ if(ApplyCover(new Bitmap(img,96,96))){RenderGlass();return;}}}
+ }catch{if(i!=revision||IsDisposed)return;}
+ }
+ if(i==revision&&!IsDisposed&&cover!=null){cover.Dispose();cover=null;RenderGlass();}
+ }catch{}}
+ bool ApplyCover(Bitmap candidate){
+ if(ChromeBadge(candidate)){candidate.Dispose();return false;}
+ var old=cover;cover=candidate;if(old!=null)old.Dispose();return true;}
+ static bool ChromeBadge(Bitmap b){
+ // Match the blue disc surrounded by red, yellow and green sectors at several icon sizes.
+ foreach(int radius in new[]{47,42,37,32,27,22,17,12,8}){
+ int blue=0,red=0,yellow=0,green=0;
+ for(int dy=-2;dy<=2;dy++)for(int dx=-2;dx<=2;dx++){
+ int x=48+dx*radius/12,y=48+dy*radius/12;
+ var c=b.GetPixel(x,y);
+ if(c.B>135&&c.B>c.R+45&&c.B>c.G+25)blue++;
+ c=b.GetPixel(x,y-radius*7/10);
+ if(c.R>145&&c.R>c.G+55&&c.R>c.B+50)red++;
+ c=b.GetPixel(x+radius*6/10,y+radius*3/10);
+ if(c.R>150&&c.G>100&&c.B+65<c.G&&c.R>c.B+90)yellow++;
+ c=b.GetPixel(x-radius*6/10,y+radius*3/10);
+ if(c.G>85&&c.G>c.R+24&&c.G>c.B+12)green++;
+ }
+ if(blue>=18&&red>=14&&yellow>=14&&green>=14)return true;
+ }
+ return false;}
+ IntPtr panel;
+ bool busy;
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindow(string c,string t);
+ [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int mode);
+ [DllImport("user32.dll")]static extern bool IsIconic(IntPtr h);
+ [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr h,IntPtr z,int x,int y,int w,int height,int flags);
+ [DllImport("user32.dll")]static extern bool GetWindowPlacement(IntPtr h,ref Placement p);
+ [DllImport("user32.dll")]static extern bool SetWindowPlacement(IntPtr h,ref Placement p);
+ [StructLayout(LayoutKind.Sequential)]struct Placement{public int length,flags,show;public Point min,max;public Rectangle rect;}
+ Placement saved;
+ uint panelPid;
+ IntPtr Locate(){uint id;if(panel!=IntPtr.Zero&&GetWindowThreadProcessId(panel,out id)!=0&&id==panelPid)return panel;return FindWindow("Chrome_WidgetWin_1","YouTube Music");}
+ sealed class MusicOwner:IWin32Window{public IntPtr Handle{get;private set;}public MusicOwner(IntPtr value){Handle=value;}}
+ [StructLayout(LayoutKind.Sequential)]struct BoundsData{public int l,t,r,b;}
+ [DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr h,out BoundsData rect);
+ [DllImport("user32.dll")]static extern bool PhysicalToLogicalPointForPerMonitorDPI(IntPtr h,ref Point p);
+ [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ delegate void EventProc(IntPtr hook,uint ev,IntPtr h,int obj,int child,uint tid,uint time);
+ [DllImport("user32.dll")]static extern IntPtr SetWinEventHook(uint first,uint last,IntPtr dll,EventProc proc,uint pid,uint tid,uint flags);
+ [DllImport("user32.dll")]static extern bool UnhookWinEvent(IntPtr hook);
+ class DownButton:Form{
+ public DownButton(){Text="Music Mini - Küçült";ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;TopMost=true;DoubleBuffered=true;BackColor=Color.FromArgb(33,33,35);Cursor=Cursors.Hand;}
+ protected override bool ShowWithoutActivation{get{return true;}}
+ protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);BackColor=Color.FromArgb(76,57,65);}
+ protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);BackColor=Color.FromArgb(33,33,35);}
+ protected override void OnPaint(PaintEventArgs e){var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;int x=Width/2,y=Height/2;using(var p=new Pen(Color.WhiteSmoke,1.6f)){g.DrawLines(p,new[]{new Point(x-6,y-4),new Point(x,y+2),new Point(x+6,y-4)});g.DrawLine(p,x-7,y+6,x+7,y+6);}}
+ }
+ DownButton down;
+ IntPtr watch;
+ EventProc callback;
+ void RemoveButton(){
+ if(watch!=IntPtr.Zero){UnhookWinEvent(watch);watch=IntPtr.Zero;}
+ if(down!=null){down.Dispose();down=null;}}
+ void PositionButton(){
+ if(down==null||down.IsDisposed)return;
+ if(panel==IntPtr.Zero||!IsWindowVisible(panel)||IsIconic(panel)||Locate()!=panel){down.Hide();return;}
+ BoundsData rect;
+ if(!GetWindowRect(panel,out rect)){down.Hide();return;}
+ Point pt=new Point(rect.r,rect.t);
+ pt.X-=5;
+ down.Bounds=new Rectangle(pt.X-49,pt.Y,49,35);
+ if(!down.Visible)down.Show(new MusicOwner(panel));
+ SetWindowPos(down.Handle,new IntPtr(-1),pt.X-49,pt.Y,49,35,16);}
+ void InstallButton(){
+ RemoveButton();
+ down=new DownButton();
+ down.MouseUp+=(o,e)=>{if(e.Button!=MouseButtons.Left||!down.ClientRectangle.Contains(e.Location))return;if(panel!=IntPtr.Zero&&Locate()==panel)ClosePanel(true);else RemoveButton();};
+ uint pid;uint thread=GetWindowThreadProcessId(panel,out pid);
+ callback=(hook,ev,h,obj,child,tid,time)=>{if(h!=panel||obj!=0||child!=0)return;
+ if(ev==0x8001){RemoveButton();panel=IntPtr.Zero;}
+ else if(ev==0x8002||ev==0x8003||ev==0x800B)PositionButton();};
+ watch=SetWinEventHook(0x8001,0x800B,IntPtr.Zero,callback,pid,thread,0);
+ PositionButton();}
+ static Rectangle FitPanel(Rectangle area,Rectangle widget,int width,int height){
+ var b=Rectangle.Inflate(area,-8,-8);
+ int w=Math.Min(b.Width,width),h=Math.Min(b.Height,height);
+ int x=Math.Max(b.Left,Math.Min(widget.Left+widget.Width/2-w/2,b.Right-w));
+ int below=b.Bottom-widget.Bottom-8,above=widget.Top-b.Top-8;
+ int y;
+ if(Math.Max(above,below)>=Math.Min(510,h)){
+ h=Math.Min(h,Math.Max(above,below));
+ y=below>=above?widget.Bottom+8:widget.Top-8-h;
+ }else{
+ int left=widget.Left-b.Left-8,right=b.Right-widget.Right-8;
+ if(Math.Max(left,right)>=Math.Min(w,650)){
+ w=Math.Min(w,Math.Max(left,right));x=right>=left?widget.Right+8:widget.Left-8-w;
+ }else if(Math.Max(left,right)>=48){
+ x=right>=left?Math.Min(b.Right-w,widget.Right+8):Math.Max(b.Left,widget.Left-8-w);}
+ y=Math.Max(b.Top,Math.Min(widget.Top+widget.Height/2-h/2,b.Bottom-h));
+ }
+ return new Rectangle(x,y,w,h);}
+ void ClosePanel(bool hide){
+
+ RemoveButton();
+ if(panel!=IntPtr.Zero&&panel==Locate()){
+ SetWindowPos(panel,new IntPtr(-2),0,0,0,0,19);
+ if(hide){ShowWindow(panel,0);return;}
+ if(!IsWindowVisible(panel))saved.show=7;
+ SetWindowPlacement(panel,ref saved);}
+ panel=IntPtr.Zero;}
+ static string MusicLink(){
+ foreach(var folder in new[]{Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolder.Programs,Environment.SpecialFolder.CommonDesktopDirectory,Environment.SpecialFolder.CommonPrograms}){
+ string root=Environment.GetFolderPath(folder);if(String.IsNullOrEmpty(root))continue;
+ foreach(string sub in new[]{"","Chrome Apps","Chrome Uygulamaları"}){
+ var path=Path.Combine(root,sub,"YouTube Music.lnk");
+ if(File.Exists(path))return path;}}
+ return null;}
+ [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+ static void FocusMusicSearch(IntPtr h){
+ bool invoked=false;
+ var field=new AndCondition(new PropertyCondition(AutomationElement.AutomationIdProperty,"input"),
+ new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.ComboBox),new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit)));
+ var trigger=new OrCondition(new PropertyCondition(AutomationElement.NameProperty,"Aramayı başlat"),
+ new PropertyCondition(AutomationElement.NameProperty,"Start search"),new PropertyCondition(AutomationElement.NameProperty,"Search"),new PropertyCondition(AutomationElement.NameProperty,"Ara"));
+ for(int step=0;step<19;step++){
+ System.Threading.Thread.Sleep(step==0?90:step<6?140:380);
+ if(!IsWindowVisible(h)||IsIconic(h)||GetForegroundWindow()!=h)return;
+ try{
+ var root=AutomationElement.FromHandle(h);
+ var input=root.FindFirst(TreeScope.Descendants,field);
+ if(input!=null&&!input.Current.IsOffscreen&&input.Current.IsKeyboardFocusable){
+ if(GetForegroundWindow()!=h)return;
+ if(!input.Current.HasKeyboardFocus)input.SetFocus();
+ return;}
+ if(invoked)continue;
+ foreach(AutomationElement item in root.FindAll(TreeScope.Descendants,trigger)){
+ object action;
+ if(!item.Current.IsOffscreen&&item.TryGetCurrentPattern(InvokePattern.Pattern,out action)&&GetForegroundWindow()==h){
+ ((InvokePattern)action).Invoke();invoked=true;break;}}
+ }catch(ElementNotAvailableException){}catch(InvalidOperationException){}catch(COMException){}catch{return;}
+ }}
+ IntPtr fittedWindow;
+ async System.Threading.Tasks.Task FitMusicContent(IntPtr h){
+ if(fittedWindow==h)return;
+ for(int n=0;n<20;n++){
+ await System.Threading.Tasks.Task.Delay(100);
+ if(IsDisposed||panel!=h||!IsWindowVisible(h)||GetForegroundWindow()!=h)return;
+ bool ready=await System.Threading.Tasks.Task.Run(()=>{
+ try{return AutomationElement.FromHandle(h).FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Document))!=null;}catch{return false;}});
+ if(!ready)continue;
+ foreach(string key in new[]{"^0","^-","^-","^-","^-"}){
+ if(IsDisposed||panel!=h||!IsWindowVisible(h)||GetForegroundWindow()!=h)return;
+ if((Control.ModifierKeys&(Keys.Alt|Keys.Shift|Keys.Control))!=Keys.None)return;
+ System.Windows.Forms.SendKeys.SendWait(key);
+ await System.Threading.Tasks.Task.Delay(90);}
+ fittedWindow=h;return;}}
+ bool searchPending;
+ async void OpenMusic(bool showOnly=false,bool search=false){
+ if(search)searchPending=true;
+ if(busy)return;busy=true;
+ try{
+ var h=Locate();
+ if(h==IntPtr.Zero){
+ var link=MusicLink();
+ if(link==null){Process.Start(new ProcessStartInfo("https://music.youtube.com/"){UseShellExecute=true});return;}
+ Process.Start(new ProcessStartInfo(link){UseShellExecute=true});
+ for(int i=0;i<60&&!IsDisposed&&h==IntPtr.Zero;i++){await System.Threading.Tasks.Task.Delay(250);h=Locate();}}
+ if(h==IntPtr.Zero||IsDisposed)return;
+ if(!showOnly&&!searchPending&&panel==h&&IsWindowVisible(h)&&!IsIconic(h)){ClosePanel(true);return;}
+ if(panel!=h){saved.length=Marshal.SizeOf(typeof(Placement));if(!GetWindowPlacement(h,ref saved))return;panel=h;GetWindowThreadProcessId(h,out panelPid);}
+ var b=Screen.FromControl(this).WorkingArea;
+ var target=FitPanel(b,Bounds,518,530);
+ int x=target.X,y=target.Y,w=target.Width,height=target.Height;
+ ShowWindow(h,9);SetWindowPos(h,new IntPtr(-1),x,y,w,height,64);SetForegroundWindow(h);InstallButton();
+ try{await FitMusicContent(h);}catch{}
+ if(panel!=h||IsDisposed)return;
+ if(searchPending){await System.Threading.Tasks.Task.Run(()=>FocusMusicSearch(h));if(!IsDisposed&&panel==h)PositionButton();}
+ }catch{artist="YouTube Music açılamadı";RenderGlass();}finally{busy=false;searchPending=false;}}
+ [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
+ [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
+ [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int idx);
+ [DllImport("user32.dll")]static extern int SetWindowLong(IntPtr h,int idx,int val);
+ [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
+ [DllImport("user32.dll")]static extern int GetMessageTime();
+ readonly Timer keyCheck=new Timer{Interval=32};
+ bool registered,game,fixedPlace,keysReady,held,havePress;
+ int lastPress;
+ static bool Down(int key){return GetAsyncKeyState(key)<0;}
+ void BindKeys(){
+ registered=RegisterHotKey(Handle,73,0x4001,75);
+ gameItem.Text=registered?"Oyun kilidi     Alt+K":"Oyun kilidi (Alt+K kullanımda)";
+ keyCheck.Tick-=CheckKeys;
+ keyCheck.Tick+=CheckKeys;
+ keyCheck.Enabled=registered;
+ held=Down(75)&&Down(18);}
+ protected override void OnHandleCreated(EventArgs e){
+ base.OnHandleCreated(e);if(keysReady)BindKeys();}
+ protected override void OnHandleDestroyed(EventArgs e){
+ if(keysReady){keyCheck.Stop();if(registered)UnregisterHotKey(Handle,73);registered=false;}
+ base.OnHandleDestroyed(e);}
+ void CheckKeys(object sender,EventArgs e){
+ bool k=Down(75);
+ if(!k||!Down(18)){held=false;return;}
+ if(held)return;
+ if(Down(17)||Down(91)||Down(92)){held=true;return;}
+ held=true;PressLock(Environment.TickCount,false);}
+ void PressLock(int stamp,bool native){
+ if(havePress&&unchecked(stamp-lastPress)<130)return;
+ if(native)held=true;
+ lastPress=stamp;havePress=true;ToggleGame();}
+ Point home;
+ int zoom=100,fade=22,theme=0;
+ readonly int[] scales={75,85,100,115,130,150};
+ readonly int[] fades={0,10,22,35,50,65,80};
+ readonly string[] themes={"Liquid Glass","Gece","Okyanus","Mor kristal","Gül","Zümrüt"};
+ readonly int[] upper={0x31394c,0x17181f,0x117ec2,0x8654ca,0xc14b75,0x168571};
+ readonly int[] lower={0x151d2b,0x030409,0x042b5b,0x2b114e,0x591535,0x03382d};
+ string prefs=Path.Combine(Application.StartupPath,"appearance.txt");
+ int Scaled(int n){return (int)Math.Round(n*zoom/100.0);}
+ void LoadPrefs(){
+ try{var v=File.ReadAllLines(prefs);int z=int.Parse(v[0]),f=int.Parse(v[1]),t=int.Parse(v[2]);
+ if(Array.IndexOf(scales,z)>=0&&Array.IndexOf(fades,f)>=0&&t>=0&&t<themes.Length){zoom=z;fade=f;theme=t;}}catch{}}
+ void ApplyPrefs(){
+ try{File.WriteAllLines(prefs,new[]{zoom.ToString(),fade.ToString(),theme.ToString()});}catch{MessageBox.Show("Görünüm ayarları kaydedilemedi.");}
+ Expand(expanded);SaveHome();}
+ ToolStripMenuItem Choices(string caption,int[] values,Func<int> current,Action<int> apply){
+ var group=new ToolStripMenuItem(caption);
+ foreach(int n in values){int value=n;var option=new ToolStripMenuItem(values==null?"":(caption=="Tema"?themes[n]:"%"+n));
+ option.Tag=value;option.Click+=(o,e)=>{apply(value);ApplyPrefs();};group.DropDownItems.Add(option);}
+ group.DropDownOpening+=(o,e)=>{foreach(ToolStripMenuItem item in group.DropDownItems)item.Checked=(int)item.Tag==current();};
+ return group;}
+ readonly Font menuFont=new Font("Segoe UI",10f,FontStyle.Regular);
+ void StyleMenu(ToolStripDropDown popup){
+ popup.AutoSize=true;popup.Padding=new Padding(5,7,5,7);popup.Font=menuFont;
+ popup.Renderer=new Frost(this);popup.DropShadowEnabled=false;
+ bool drawing=false;
+ Action refresh=()=>{
+ if(drawing||popup.IsDisposed||!popup.Visible||popup.Width<36||popup.Height<36)return;
+ drawing=true;
+ try{int flags=GetWindowLong(popup.Handle,-20);
+ if((flags&0x80000)==0)SetWindowLong(popup.Handle,-20,flags|0x80000);
+ using(var image=MenuImage(popup)){
+ if(!Present(popup.Handle,popup.Location,image,IdleOpacity))SetWindowLong(popup.Handle,-20,flags&~0x80000);}
+ }finally{drawing=false;}};
+ popup.Opened+=(o,e)=>refresh();
+ popup.Paint+=(o,e)=>refresh();
+ popup.SizeChanged+=(o,e)=>ShapeMenu(popup);
+ popup.Opening+=(o,e)=>{ShapeMenu(popup);popup.Invalidate();};
+ foreach(ToolStripItem entry in popup.Items){
+ var item=entry as ToolStripMenuItem;
+ if(item==null)continue;
+ item.Padding=new Padding(3,7,9,7);
+ if(item.HasDropDownItems)StyleMenu(item.DropDown);}
+ ShapeMenu(popup);}
+ void ShapeMenu(ToolStripDropDown popup){
+ if(popup.Width<36||popup.Height<36)return;
+ using(var p=Round(0,0,popup.Width,popup.Height,18))popup.Region=new Region(p);}
+ int IdleOpacity{get{return (int)Math.Round(255*(100-fade)/100.0);}}
+ int IdleGlass{get{return theme==0?52:94;}}
+ Bitmap MenuImage(ToolStripDropDown popup){
+ int w=popup.Width,h=popup.Height;
+ var bmp=new Bitmap(w,h,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+ using(var big=new Bitmap(w*2,h*2,System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+ using(var g=Graphics.FromImage(big)){
+ g.ScaleTransform(2,2);g.SmoothingMode=SmoothingMode.AntiAlias;
+ g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+ Lens(g,1,1,w-2,h-2,18,IdleGlass);
+ foreach(ToolStripItem entry in popup.Items){
+ var item=entry as ToolStripMenuItem;
+ int cy=entry.Bounds.Top+entry.Height/2;
+ if(item==null){using(var sep=new Pen(A(84,0xffffff),.7f))g.DrawLine(sep,16,cy,w-16,cy);continue;}
+ if(item.Selected||item.Pressed||item.Checked)Lens(g,6,entry.Bounds.Top+1,w-12,entry.Height-2,12,item.Selected?140:64);
+ string text=item.Text;
+ int index=Array.IndexOf(themes,text);
+ if(item.Checked){
+ using(var check=new Pen(A(255,0x9affea),2)){check.StartCap=check.EndCap=LineCap.Round;check.LineJoin=LineJoin.Round;
+ g.DrawLines(check,new[]{new Point(15,cy),new Point(19,cy+4),new Point(27,cy-5)});}}
+ else if(index>=0){
+ using(var b=new LinearGradientBrush(new Rectangle(14,cy-7,14,14),A(255,upper[index]),A(255,lower[index]),65f))
+ using(var p=new Pen(A(180,0xffffff))){g.FillEllipse(b,14,cy-7,14,14);g.DrawEllipse(p,14,cy-7,14,14);}}
+ else{
+ string icon=Frost.Glyph(text);
+ if(icon!=null){
+ Lens(g,9,cy-12,24,24,12,48);
+ using(var f=new Font("Segoe MDL2 Assets",12,GraphicsUnit.Pixel))
+ using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
+ g.DrawString(icon,f,Brushes.White,new RectangleF(9,cy-12,24,24),fmt);}}
+ LabelGlass(g,text,36,cy-9.5f,w-49,13,true,255);
+ if(item.HasDropDownItems){
+ using(var p=new Pen(A(225,0xffffff),1.6f)){p.LineJoin=LineJoin.Round;g.DrawLines(p,new[]{new Point(w-21,cy-4),new Point(w-17,cy),new Point(w-21,cy+4)});}}
+ }
+ using(var output=Graphics.FromImage(bmp)){output.InterpolationMode=InterpolationMode.HighQualityBicubic;output.PixelOffsetMode=PixelOffsetMode.Half;output.DrawImage(big,0,0,w,h);}
+ }return bmp;}
+ class Frost:ToolStripRenderer{
+ public static string Glyph(string t){string icon=null;
+ if(t.StartsWith("Konumu"))icon="\uE718";else if(t.StartsWith("Oyun"))icon="\uE72E";
+ else if(t=="Ayarlar")icon="\uE713";else if(t.StartsWith("Mini"))icon="\uE8A7";
+ else if(t.StartsWith("Görev"))icon="\uE73F";else if(t.StartsWith("Her zaman"))icon="\uE74A";
+ else if(t=="Kapat")icon="\uE711";else if(t=="Boyut")icon="\uE8A3";
+ else if(t=="Saydamlık")icon="\uE706";else if(t=="Tema")icon="\uE790";else if(t.StartsWith("Varsayılan"))icon="\uE72C";
+ return icon;} readonly Mini app;
+ public Frost(Mini m){app=m;}
+ protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){
+ var g=e.Graphics;var area=e.ToolStrip.ClientRectangle;if(area.Width<2||area.Height<2)return;
+ using(var b=new LinearGradientBrush(area,A(255,app.upper[app.theme]),A(255,app.lower[app.theme]),65f))g.FillRectangle(b,area);
+ using(var veil=new LinearGradientBrush(area,A(32,0xffffff),A(90,0x080f20),90f))g.FillRectangle(veil,area);}
+ protected override void OnRenderImageMargin(ToolStripRenderEventArgs e){}
+ protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
+ var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;int w=e.ToolStrip.Width,h=e.ToolStrip.Height;
+ if(w<35||h<35)return;
+ using(var path=Round(.8f,.8f,w-1.7f,h-1.7f,15))
+ using(var rim=new LinearGradientBrush(e.ToolStrip.ClientRectangle,A(190,0xf6fcff),A(64,0xc1dcff),60f))
+ using(var pen=new Pen(rim,1.2f))g.DrawPath(pen,path);}
+ protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){
+ int y=e.Item.Height/2;using(var p=new Pen(A(47,0xffffff)))e.Graphics.DrawLine(p,12,y,e.Item.Width-13,y);}
+ protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
+ var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;int w=e.Item.Owner.ClientSize.Width-6,h=e.Item.Height;
+ var item=e.Item as ToolStripMenuItem;bool active=item!=null&&item.Checked;
+ if(e.Item.Selected||e.Item.Pressed||active){
+ using(var p=Round(3,1,w-6,h-2,10))
+ using(var b=new LinearGradientBrush(new Rectangle(0,0,w,h),A(e.Item.Selected?62:29,0xffffff),A(e.Item.Selected?33:16,0xb6dfff),90f))
+ using(var rim=new Pen(A(e.Item.Selected?72:32,0xffffff))){g.FillPath(b,p);g.DrawPath(rim,p);}}
+ if(active)return;
+ string t=e.Item.Text;string icon=Glyph(t); if(icon!=null)using(var font=new Font("Segoe MDL2 Assets",14,GraphicsUnit.Pixel))
+ TextRenderer.DrawText(g,icon,font,new Rectangle(7,0,22,h),t=="Kapat"?A(255,0xffb7c0):A(255,0xe3efff),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+ int index=Array.IndexOf(app.themes,t);
+ if(index>=0)using(var b=new LinearGradientBrush(new Rectangle(12,h/2-6,12,12),A(255,app.upper[index]),A(255,app.lower[index]),65f))
+ using(var p=new Pen(A(150,0xffffff))){g.FillEllipse(b,12,h/2-6,12,12);g.DrawEllipse(p,12,h/2-6,12,12);}}
+ protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){
+ e.TextColor=e.Item.Text=="Kapat"?A(255,0xffbbc5):Color.White;
+ var r=e.TextRectangle; e.TextRectangle=new Rectangle(r.X,0,r.Width,e.Item.Height);e.TextFormat=TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix;base.OnRenderItemText(e);}
+ protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e){
+ var g=e.Graphics;int y=e.Item.Height/2;g.SmoothingMode=SmoothingMode.AntiAlias;
+ using(var p=new Pen(A(255,0xa4ffe9),2)){p.LineJoin=LineJoin.Round;p.StartCap=p.EndCap=LineCap.Round;g.DrawLines(p,new[]{new Point(12,y),new Point(16,y+4),new Point(24,y-5)});}}
+ protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e){
+ var g=e.Graphics;var r=e.ArrowRectangle;int x=r.Left+r.Width/2-2,y=r.Top+r.Height/2;g.SmoothingMode=SmoothingMode.AntiAlias;
+ using(var p=new Pen(A(220,0xe3efff),1.6f)){p.LineJoin=LineJoin.Round;g.DrawLines(p,new[]{new Point(x-2,y-4),new Point(x+2,y),new Point(x-2,y+4)});}}
+ }
+ ContextMenuStrip gearMenu;
+ void ShowSettings(){
+ if(gearMenu==null){
+ gearMenu=new ContextMenuStrip();
+ using(var opts=Preferences()){
+ while(opts.DropDownItems.Count>0)gearMenu.Items.Add(opts.DropDownItems[0]);}
+ StyleMenu(gearMenu);
+ gearMenu.Closed+=(o,e)=>{if(!IsDisposed&&!Bounds.Contains(Cursor.Position))Expand(false);};
+ FormClosed+=(o,e)=>gearMenu.Dispose();}
+ gearMenu.Show(this,new Point(Scaled(197),Scaled(44)));}
+ ToolStripMenuItem Preferences(){
+ var settings=new ToolStripMenuItem("Ayarlar");
+ settings.DropDownItems.Add(Choices("Boyut",scales,()=>zoom,v=>zoom=v));
+ settings.DropDownItems.Add(Choices("Saydamlık",fades,()=>fade,v=>fade=v));
+ settings.DropDownItems.Add(Choices("Tema",new[]{0,1,2,3,4,5},()=>theme,v=>theme=v));
+ settings.DropDownItems.Add(new ToolStripSeparator());
+ settings.DropDownItems.Add("Varsayılan görünüme dön",null,(o,e)=>{zoom=100;fade=22;theme=0;ApplyPrefs();});
+ return settings;}
+ MouseEventArgs Logical(MouseEventArgs e){return new MouseEventArgs(e.Button,e.Clicks,(int)(e.X*100.0/zoom),(int)(e.Y*100.0/zoom),e.Delta);}
+ readonly NotifyIcon rescue=new NotifyIcon();
+ readonly ToolStripMenuItem fixItem=new ToolStripMenuItem("Konumu sabitle");
+ readonly ToolStripMenuItem gameItem=new ToolStripMenuItem("Oyun kilidi     Alt+K");
+ protected override void WndProc(ref Message m){
+ if(m.Msg==0x312&&m.WParam.ToInt32()==73){PressLock(GetMessageTime(),true);return;}
+ if(game&&m.Msg==0x84){m.Result=new IntPtr(-1);return;}
+ base.WndProc(ref m);}
+ void ToggleGame(){
+ game=!game;scrub=false;Capture=false;
+ if(game&&panel!=IntPtr.Zero&&IsWindowVisible(panel))ClosePanel(true);
+ Expand(false);
+ int style=GetWindowLong(Handle,-20);
+ SetWindowLong(Handle,-20,game?style|32:style&~32);
+ rescue.Visible=game;gameItem.Checked=game;
+ if(game&&!registered)rescue.ShowBalloonTip(3000,"Oyun kilidi","Kilidi açmak için bu simgeye tıkla.",ToolTipIcon.Info);
+ RenderGlass();}
+ void SaveHome(){try{File.WriteAllLines(pos,new[]{home.X.ToString(),home.Y.ToString(),fixedPlace?"1":"0"});}catch{}}
+ void TogglePlace(){fixedPlace=!fixedPlace;fixItem.Checked=fixedPlace;SaveHome();RenderGlass();}
+ bool expanded,scrub,canSeek;
+ readonly Timer clock=new Timer{Interval=1000};
+ double elapsed,duration;
+ S scrubSession;
+ int scrubRevision;
+ void UpdateTime(){if(waiting!=null)return;
+ duration=elapsed=0;canSeek=false;
+ try{if(session==null)return;
+ var t=session.GetTimelineProperties();var info=session.GetPlaybackInfo();
+ duration=t.EndTime.TotalSeconds;
+ if(duration<=0||duration>86400){duration=0;return;}
+ double age=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing?Math.Max(0,(DateTimeOffset.Now-t.LastUpdatedTime).TotalSeconds):0;
+ elapsed=Math.Min(duration,Math.Max(0,t.Position.TotalSeconds+age*(info.PlaybackRate??1.0)));
+ canSeek=info.Controls.IsPlaybackPositionEnabled;
+ }catch{duration=elapsed=0;}}
+ string Stamp(double sec){return ((int)sec/60).ToString()+":"+((int)sec%60).ToString("00");}
+ void PreviewTime(int x){elapsed=duration*Math.Max(0,Math.Min(1,(x-110)/101.0));RenderGlass();}
+ async void FinishTime(int x){
+ PreviewTime(x);scrub=false;
+ try{if(scrubSession!=null&&scrubSession==session&&scrubRevision==revision&&canSeek){
+ bool ok=await RunOp(session.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(elapsed).Ticks));
+ if(ok)return;}}catch{}UpdateTime();RenderGlass();}
+ Point start;
+ bool moved;
+ protected override bool ShowWithoutActivation{get{return true;}}
+ void Expand(bool open){
+ expanded=open;int h=open?96:48;ClientSize=new Size(Scaled(open?316:198),Scaled(h));
+ var bounds=Screen.FromPoint(home).WorkingArea;
+ home=new Point(Math.Max(bounds.Left,Math.Min(home.X,bounds.Right-Scaled(198))),Math.Max(bounds.Top,Math.Min(home.Y,bounds.Bottom-Scaled(48))));
+ Location=open?new Point(Math.Min(home.X,bounds.Right-Width),Math.Min(home.Y,bounds.Bottom-Height)):home;
+ clock.Enabled=open&&playing;if(open)UpdateTime();else{scrub=false;DropLayer();}
+ RenderGlass();}
+ protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);if(game)return;Expand(true);ReadVolume();}
+ protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);if(!Capture&&(gearMenu==null||!gearMenu.Visible))Expand(false);}
+ readonly System.Collections.Generic.Queue<int> skips=new System.Collections.Generic.Queue<int>();
+ bool sending;
+ int flash,flashId;
+ async void FlashSkip(int direction){
+ int id=++flashId;flash=direction;RenderGlass();
+ await System.Threading.Tasks.Task.Delay(145);
+ if(id==flashId&&!IsDisposed){flash=0;RenderGlass();}}
+ async void Skip(int direction){
+ if(session==null&&waiting==null){OpenMusic();return;}
+ skips.Enqueue(direction);
+ if(sending){FlashSkip(direction);return;}
+ sending=true;
+ try{
+ while(skips.Count>0&&!IsDisposed){
+ int d=skips.Dequeue();var target=session;
+ if(target==null&&waiting!=null){FlashSkip(d);target=await waiting.Task;if(IsDisposed)return;}
+ if(target==null||game){skips.Clear();break;}
+ try{
+ var command=d<0?RunOp(target.TrySkipPreviousAsync()):RunOp(target.TrySkipNextAsync());
+ FlashSkip(d);
+ if(!await command)SelectMusic();
+ }catch{if(!IsDisposed)SelectMusic();}
+ }
+ }finally{sending=false;}}
+ protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);e=Logical(e);if(game)return;drag=e.Location;start=Cursor.Position;moved=false;if(e.Button==MouseButtons.Left&&drag.Y>=48){if(drag.X<36){Skip(-1);return;}if(drag.X>70&&drag.X<102){Skip(1);return;}if(drag.X>=226)SetLevel(e.X);else if(drag.X>=102&&canSeek){scrubSession=session;scrubRevision=revision;scrub=true;PreviewTime(e.X);}}}
+ protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=Logical(e);if(game)return;if(scrub&&e.Button==MouseButtons.Left){PreviewTime(e.X);return;}if(e.Button==MouseButtons.Left&&drag.Y>=48&&drag.X>=226){SetLevel(e.X);return;}if(!fixedPlace&&e.Button==MouseButtons.Left&&drag.Y<48&&drag.X<194&&(moved||Math.Abs(Cursor.Position.X-start.X)>4||Math.Abs(Cursor.Position.Y-start.Y)>4)){moved=true;var area=Screen.FromPoint(Cursor.Position).WorkingArea;Location=new Point(Math.Max(area.Left,Math.Min(area.Right-Width,Left+Scaled(e.X-drag.X))),Math.Max(area.Top,Math.Min(area.Bottom-Height,Top+Scaled(e.Y-drag.Y))));home=Location;}}
+ protected override async void OnMouseUp(MouseEventArgs e){
+ base.OnMouseUp(e);bool inside=ClientRectangle.Contains(e.Location);e=Logical(e);if(game)return;if(moved){SaveHome();moved=false;if(!inside)Expand(false);return;}if(scrub&&e.Button==MouseButtons.Left){FinishTime(e.X);if(!inside)Expand(false);return;}if(!inside){Expand(false);return;}if(drag.Y>=48&&drag.X>=102)return;if(e.Button!=MouseButtons.Left)return;
+ if(drag.Y<48&&drag.X>=194&&drag.X<232){ShowSettings();return;}
+ if(drag.Y<48&&drag.X>=232&&drag.X<271){TogglePlace();return;}
+
+ if(drag.Y<48){OpenMusic(drag.X>=271,drag.X>=271);return;}
+ if(drag.X<36||drag.X>70||e.Y<48||e.X<36||e.X>70)return;
+ if(session==null&&waiting==null){OpenMusic();return;}
+ if(waiting!=null)return;try{if(!await RunOp(session.TryTogglePlayPauseAsync()))SelectMusic();}catch{SelectMusic();}}
+ int vol=-1;
+  int queuedVolume=-1;
+ bool adjusting;
+ async void SetVolume(int value){
+ volumeVersion++;vol=value;queuedVolume=value;RenderGlass();
+ if(adjusting)return;
+ adjusting=true;
+ try{
+ while(queuedVolume>=0&&!IsDisposed){
+ int next=queuedVolume;queuedVolume=-1;
+ int actual=await System.Threading.Tasks.Task.Run(()=>ChromeLevel.Access(next));
+ if(queuedVolume<0&&!IsDisposed&&actual!=vol){vol=actual;RenderGlass();}
+ if(queuedVolume>=0)await System.Threading.Tasks.Task.Delay(15);
+ }
+ }finally{adjusting=false;}}
+ int volumeVersion;
+ async void ReadVolume(){if(adjusting)return;int id=++volumeVersion;int level=await System.Threading.Tasks.Task.Run(()=>ChromeLevel.Access(-1));if(id==volumeVersion&&!IsDisposed&&level!=vol){vol=level;RenderGlass();}}
+ void SetLevel(int x){
+ int v=Math.Max(0,Math.Min(100,(int)Math.Round((x-233)/0.67)));
+ if(vol!=v)SetVolume(v);}
+ protected override void OnMouseWheel(MouseEventArgs e){
+ if(e.Y>=Scaled(48)&&e.X>=Scaled(226)&&vol>=0){SetVolume(Math.Max(0,Math.Min(100,vol+Math.Sign(e.Delta)*3)));}else base.OnMouseWheel(e);}
+ protected override CreateParams CreateParams{get{var cp=base.CreateParams;cp.ExStyle|=0x80000;return cp;}}
+ [DllImport("user32.dll",SetLastError=true)]static extern bool UpdateLayeredWindow(IntPtr h,IntPtr dest,ref Point loc,ref Size size,IntPtr src,ref Point origin,int key,ref int blend,int flags);
+ [DllImport("gdi32.dll")]static extern IntPtr CreateCompatibleDC(IntPtr h);
+ [DllImport("gdi32.dll")]static extern IntPtr SelectObject(IntPtr h,IntPtr obj);
+ [DllImport("gdi32.dll")]static extern bool DeleteObject(IntPtr obj);
+ [DllImport("gdi32.dll")]static extern bool DeleteDC(IntPtr h);
+ Bitmap layer;
+ string layerTitle,layerArtist;
+ Image layerCover;
+ int layerTheme,layerFlash;
+ bool layerPin,layerPlaying;
+ void DropLayer(){if(layer!=null)layer.Dispose();layer=null;layerCover=null;}
+ bool ValidLayer(){return expanded&&layer!=null&&layer.Width==Width*2&&layer.Height==Height*2&&layerTitle==title&&layerArtist==artist&&layerCover==cover&&layerTheme==theme&&layerFlash==flash&&layerPin==fixedPlace&&layerPlaying==playing;}
+ void CacheLayer(Bitmap b){
+ DropLayer();layer=(Bitmap)b.Clone();layerTitle=title;layerArtist=artist;layerCover=cover;layerTheme=theme;layerFlash=flash;layerPin=fixedPlace;layerPlaying=playing;}
+ bool renderQueued;
+ void RenderGlass(){
+ if(!IsHandleCreated||IsDisposed||!Visible||renderQueued)return;
+ renderQueued=true;
+ BeginInvoke((Action)(()=>{renderQueued=false;DrawGlass();}));}
+ void DrawGlass(){
+ if(!IsHandleCreated||IsDisposed||!Visible)return;
+ using(var bmp=Glass())if(!Present(Handle,Location,bmp,expanded?255:IdleOpacity))Text="Glass error "+Marshal.GetLastWin32Error();}
+ static bool Present(IntPtr hwnd,Point pos,Bitmap bmp,int alpha){
+ var dc=CreateCompatibleDC(IntPtr.Zero);var bits=bmp.GetHbitmap(Color.FromArgb(0));var old=SelectObject(dc,bits);
+ try{var size=bmp.Size;var zero=Point.Empty;int blend=0x01000000|(alpha<<16);
+ return UpdateLayeredWindow(hwnd,IntPtr.Zero,ref pos,ref size,dc,ref zero,0,ref blend,2);}
+ finally{SelectObject(dc,old);DeleteObject(bits);DeleteDC(dc);}}
+ static GraphicsPath Round(float x,float y,float w,float h,float radius){
+ var p=new GraphicsPath();float d=radius*2;
+ p.AddArc(x,y,d,d,180,90);p.AddArc(x+w-d,y,d,d,270,90);
+ p.AddArc(x+w-d,y+h-d,d,d,0,90);p.AddArc(x,y+h-d,d,d,90,90);p.CloseFigure();return p;}
+ static Color A(int a,int rgb){return Color.FromArgb(a,Color.FromArgb(rgb));}
+ void Lens(Graphics g,float x,float y,float w,float h,float radius,int alpha){
+ using(var path=Round(x,y,w,h,radius))
+ using(var fill=new LinearGradientBrush(new RectangleF(x,y,w,h),A(alpha,upper[theme]),A(alpha,lower[theme]),90f))
+ using(var shine=new LinearGradientBrush(new RectangleF(x,y,w,h),A(58,0xffffff),A(1,0xffffff),90f))
+ using(var rim=new LinearGradientBrush(new RectangleF(x,y,w,h),Color.White,Color.White,32f)){
+ g.FillPath(fill,path);shine.SetBlendTriangularShape(0f,.72f);g.FillPath(shine,path);
+ rim.InterpolationColors=new ColorBlend{Positions=new float[]{0,.15f,.45f,.72f,1},Colors=new[]{A(236,0xffffff),A(130,0xeaf8ff),A(50,0xc2d4e8),A(90,0xdecfff),A(220,0xe4ffff)}};
+ using(var p=new Pen(rim,1.05f))g.DrawPath(p,path);
+ using(var hl=new Pen(A(84,0xffffff),.8f))g.DrawArc(hl,x+1,y+1,radius*2-2,radius*2-2,190,74);
+ }}
+ void LabelGlass(Graphics g,string str,float x,float y,float w,float size,bool bold,int alpha){
+ using(var font=new Font(bold?"Segoe UI Semibold":"Segoe UI",size,FontStyle.Regular,GraphicsUnit.Pixel))
+ using(var format=new StringFormat{Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap,LineAlignment=StringAlignment.Center})
+ using(var shadow=new SolidBrush(A(145,0x060818)))
+ using(var ink=new SolidBrush(A(alpha,0xffffff))){
+ g.DrawString(str,font,shadow,new RectangleF(x,y+1,w,19),format);
+ g.DrawString(str,font,ink,new RectangleF(x,y,w,19),format);}}
+ void Slider(Graphics g,int left,int right,double value,bool active){
+ float px=left+(float)(value*(right-left));
+ using(var track=Round(left-2,73.5f,right-left+4,5,2.5f))
+ using(var dim=new SolidBrush(A(65,0xe2ebff)))g.FillPath(dim,track);
+ using(var lit=new Pen(A(242,0xe7f5ff),5)){lit.StartCap=LineCap.Round;g.DrawLine(lit,left,76,px,76);}
+ if(active){using(var shade=new SolidBrush(A(95,0x142235)))g.FillEllipse(shade,px-6,71,12,12);
+ g.FillEllipse(Brushes.White,px-5,71,10,10);}}
+ Bitmap Glass(){
+ int w=Width,h=Height;
+ var bmp=new Bitmap(w,h,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+ bool reuse=ValidLayer();
+ using(var big=reuse?(Bitmap)layer.Clone():new Bitmap(w*2,h*2,System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+ using(var g=Graphics.FromImage(big)){
+ g.ScaleTransform(2f*w/(expanded?316:198),2f*h/(expanded?96:48));g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+ g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+ if(!reuse){
+ Lens(g,1,1,expanded?314:196,expanded?94:46,expanded?23:18,expanded?192:IdleGlass);
+ int x=expanded?9:7,y=expanded?7:6;
+ using(var tile=Round(x,y,36,36,12)){
+ if(cover!=null){
+ using(var texture=new TextureBrush(cover,WrapMode.Clamp)){texture.TranslateTransform(x,y);texture.ScaleTransform(36f/cover.Width,36f/cover.Height);g.FillPath(texture,tile);}
+ }else{
+ if(source.Length>0){Lens(g,x,y,36,36,12,80);using(var bar=new Pen(Color.White,2.5f)){bar.StartCap=bar.EndCap=LineCap.Round;for(int k=-2;k<=2;k++){int len=k==0?8:Math.Abs(k)==1?5:2;g.DrawLine(bar,x+18+4*k,y+18-len,x+18+4*k,y+18+len);}}}else{
+ using(var grad=new LinearGradientBrush(new Rectangle(x,y,36,36),A(255,0xff8fa7),A(255,0xe32461),65f))g.FillPath(grad,tile);
+ g.FillPolygon(Brushes.White,new[]{new Point(x+14,y+10),new Point(x+14,y+26),new Point(x+26,y+18)});}}
+ using(var p=new Pen(A(120,0xffffff),.8f))g.DrawPath(p,tile);}
+ LabelGlass(g,title,expanded?50:48,expanded?6:5,expanded?144:(game?118:141),14,true,255);
+ LabelGlass(g,artist,expanded?50:48,expanded?23:22,expanded?144:(game?118:141),12,false,216);
+ if(expanded){
+ Lens(g,197,9,32,32,16,38);
+ using(var cog=new Pen(Color.White,1.6f)){
+ cog.LineJoin=LineJoin.Round;
+ var points=new PointF[32];
+ for(int j=0;j<32;j++){
+ double angle=j*Math.PI/16-Math.PI/32;
+ double radius=j%4<2?8.7:6.55;
+ points[j]=new PointF(213+(float)(Math.Cos(angle)*radius),25+(float)(Math.Sin(angle)*radius));}
+ g.DrawPolygon(cog,points);g.DrawEllipse(cog,210,22,6,6);}
+ Lens(g,235,9,32,32,16,fixedPlace?150:38);
+ using(var pinPen=new Pen(fixedPlace?A(255,0x82ffdd):Color.White,1.6f)){
+ pinPen.StartCap=pinPen.EndCap=LineCap.Round;
+ g.DrawLine(pinPen,246,18,256,18);
+ g.DrawLines(pinPen,new Point[]{new Point(248,18),new Point(248,23),new Point(245,27),new Point(257,27),new Point(254,23),new Point(254,18)});
+ g.DrawLine(pinPen,251,27,251,33);}
+ Lens(g,273,9,32,32,16,38);
+ using(var p=new Pen(Color.White,1.7f)){p.EndCap=LineCap.Round;g.DrawEllipse(p,282,18,11,11);g.DrawLine(p,292,28,297,33);}
+ g.TranslateTransform(0,3);Lens(g,37,50,32,32,16,64);
+ using(var b=new LinearGradientBrush(new Rectangle(38,51,30,30),Color.White,A(230,0xcde4fc),70f))g.FillEllipse(b,39,52,28,28);
+ using(var ink=new SolidBrush(A(255,0x212a39))){
+ if(playing){foreach(int cx in new[]{48,55})using(var bar=Round(cx,60,3.6f,12,1.6f))g.FillPath(ink,bar);}
+ else g.FillPolygon(ink,new[]{new Point(49,59),new Point(49,73),new Point(60,66)});}
+ foreach(int d in new[]{-1,1}){int cx=53+d*33;if(flash==d)Lens(g,cx-14,52,28,28,14,155);g.FillPolygon(Brushes.White,new[]{new Point(cx-5*d,60),new Point(cx-5*d,72),new Point(cx+4*d,66)});g.FillRectangle(Brushes.White,cx+5*d-1,60,2,12);}
+ g.TranslateTransform(0,-3);CacheLayer(big);}
+ }
+ if(expanded){
+ LabelGlass(g,duration>0?Stamp(elapsed)+" / "+Stamp(duration):"— / —",108,48,112,11,true,235);
+ LabelGlass(g,vol<0?"—":"%"+vol,253,48,52,11,true,235);
+ using(var stroke=new Pen(A(220,0xffffff),1.3f)){
+ g.FillPolygon(Brushes.White,new[]{new Point(233,56),new Point(236,56),new Point(241,52),new Point(241,63),new Point(236,59),new Point(233,59)});
+ g.DrawArc(stroke,239,54,6,7,-55,110);g.DrawArc(stroke,237,51,11,13,-49,98);}
+ using(var line=new Pen(A(53,0xffffff),1))g.DrawLine(line,222,53,222,82);
+ Slider(g,110,211,duration>0?elapsed/duration:0,canSeek);
+ Slider(g,233,300,Math.Max(0,vol)/100.0,vol>=0);}
+ if(game){using(var p=new Pen(A(255,0x92ffe2),1.7f)){g.DrawArc(p,173,16,8,10,180,180);g.DrawRectangle(p,171,21,12,10);g.DrawLine(p,177,25,177,27);}}
+ using(var output=Graphics.FromImage(bmp)){output.InterpolationMode=InterpolationMode.HighQualityBicubic;output.PixelOffsetMode=PixelOffsetMode.Half;output.DrawImage(big,0,0,w,h);}
+ }return bmp;}
+}
