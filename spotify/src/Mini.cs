@@ -133,11 +133,16 @@ partial class Mini:Form{
  try{var data=await ReadMetadata(i);if(i!=revision||IsDisposed)return;
  if(data==null||string.IsNullOrWhiteSpace(data.Title))return;
  source="SPOTIFY";
- if(cover!=null&&(title!=data.Title||artist!=data.Artist)){cover.Dispose();cover=null;}
- title=data.Title;artist=data.Artist;Text=title+" / "+artist;RatingChanged();RenderGlass();
+ bool changed=title!=data.Title||artist!=data.Artist;
+ if(cover!=null&&changed){cover.Dispose();cover=null;}
+ title=data.Title;artist=data.Artist;Text=title+" / "+artist;
+ if(expanded&&!scrub)UpdateTime();
+ if(changed||ratedSong!=title||ratedArtist!=artist)RatingChanged();
+ if(IsHandleCreated&&Visible)DrawGlass();else RenderGlass();
+ if(!changed&&cover!=null)return;
  for(int attempt=0;attempt<4;attempt++){
  if(attempt>0){
- await System.Threading.Tasks.Task.Delay(attempt==1?350:attempt==2?750:1400);
+ await System.Threading.Tasks.Task.Delay(attempt==1?120:attempt==2?280:650);
  if(i!=revision||IsDisposed||session==null)return;
  data=await RunOp(session.TryGetMediaPropertiesAsync());
  if(i!=revision||IsDisposed||data==null||data.Title!=title||data.Artist!=artist)return;}
@@ -772,7 +777,8 @@ partial class Mini:Form{
  bool sending;
  int flash,flashId;
  async void FlashSkip(int direction){
- int id=++flashId;flash=direction;RenderGlass();
+ int id=++flashId;flash=direction;
+ if(IsHandleCreated&&Visible)DrawGlass();else RenderGlass();
  await System.Threading.Tasks.Task.Delay(145);
  if(id==flashId&&!IsDisposed){flash=0;RenderGlass();}}
  async void Skip(int direction){

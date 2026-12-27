@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.IO;
 using Windows.Media.Control;
@@ -35,6 +35,7 @@ partial class Mini {
     if(target!=null){
        try{target.MediaPropertiesChanged-=Info;}catch{}
        try{target.PlaybackInfoChanged-=State;}catch{}
+       try{target.TimelinePropertiesChanged-=TimelineChanged;}catch{}
     }
  }
  async System.Threading.Tasks.Task RetryConnection(){
@@ -82,10 +83,10 @@ partial class Mini {
  if(next==null&&session==null&&source.Length==0)return;
  if(session!=next){
  if(session!=null){
- try{session.MediaPropertiesChanged-=Info;session.PlaybackInfoChanged-=State;}catch(Exception ex){LogMedia("detach",ex);}
+ try{session.MediaPropertiesChanged-=Info;session.PlaybackInfoChanged-=State;session.TimelinePropertiesChanged-=TimelineChanged;}catch(Exception ex){LogMedia("detach",ex);}
  }
  session=next;
- if(session!=null){session.MediaPropertiesChanged+=Info;session.PlaybackInfoChanged+=State;}
+ if(session!=null){session.MediaPropertiesChanged+=Info;session.PlaybackInfoChanged+=State;session.TimelinePropertiesChanged+=TimelineChanged;}
  }
  RefreshSong();Playback();
  }catch(Exception ex){
@@ -93,8 +94,11 @@ partial class Mini {
  }
  if(manager==null)await ConnectMedia();
  }
+ void TimelineChanged(S s,TimelinePropertiesChangedEventArgs a){
+ Post(()=>{if(!IsDisposed&&expanded&&!scrub&&session==s){UpdateTime();RenderGlass();}});
+ }
  async System.Threading.Tasks.Task<GlobalSystemMediaTransportControlsSessionMediaProperties> ReadMetadata(int version){
- foreach(int delay in new[]{0,300,900,2000}){
+ foreach(int delay in new[]{0,70,160,350,800,1600}){
  if(delay!=0)await System.Threading.Tasks.Task.Delay(delay);
  if(IsDisposed||version!=revision||session==null)return null;
  try{

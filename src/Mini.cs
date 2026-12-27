@@ -276,8 +276,13 @@ partial class Mini:Form{
  if(data==null||string.IsNullOrWhiteSpace(data.Title))return;
  source=session.SourceAppUserModelId.ToLowerInvariant().Contains("cinhimb")?"YOUTUBE MUSIC":"CHROME";
  missingTicks=coverChecks=0;
- if(cover!=null&&(title!=data.Title||artist!=data.Artist)){cover.Dispose();cover=null;}
- title=data.Title;artist=data.Artist;Text=title+" / "+artist;RatingChanged();RenderGlass();
+ bool changed=title!=data.Title||artist!=data.Artist;
+ if(cover!=null&&changed){cover.Dispose();cover=null;}
+ title=data.Title;artist=data.Artist;Text=title+" / "+artist;
+ if(expanded&&!scrub)UpdateTime();
+ if(changed||ratedSong!=title||ratedArtist!=artist)RatingChanged();
+ if(IsHandleCreated&&Visible)DrawGlass();else RenderGlass();
+ if(!changed&&cover!=null)return;
  for(int attempt=0;attempt<5;attempt++){
  if(attempt>0){
  await System.Threading.Tasks.Task.Delay(CoverDelay(attempt));
@@ -288,7 +293,7 @@ partial class Mini:Form{
  if((attempt==1||attempt==4)&&await MatchingCover(i))return;
  }
  }catch{}}
- static int CoverDelay(int attempt){return attempt==1?350:attempt==2?750:attempt==3?1400:3000;}
+ static int CoverDelay(int attempt){return attempt==1?100:attempt==2?220:attempt==3?450:900;}
  async void FindBarCover(int i){
  for(int attempt=0;attempt<5;attempt++){
  if(attempt>0)await System.Threading.Tasks.Task.Delay(CoverDelay(attempt));
@@ -967,7 +972,8 @@ partial class Mini:Form{
  bool sending;
  int flash,flashId;
  async void FlashSkip(int direction){
- int id=++flashId;flash=direction;RenderGlass();
+ int id=++flashId;flash=direction;
+ if(IsHandleCreated&&Visible)DrawGlass();else RenderGlass();
  await System.Threading.Tasks.Task.Delay(145);
  if(id==flashId&&!IsDisposed){flash=0;RenderGlass();}}
  static bool SkipButton(string id,string css,string name,int direction){
@@ -977,39 +983,119 @@ partial class Mini:Form{
  foreach(string label in direction<0?new[]{"Previous","Previous song","Önceki","Önceki şarkı","Zurück","Anterior","Précédent","Precedente"}:new[]{"Next","Next song","Sonraki","Sonraki şarkı","Weiter","Siguiente","Suivant","Successivo","Próxima"}){
  if(String.Equals(name,label,StringComparison.OrdinalIgnoreCase))return true;}
  return false;}
+ static bool InvokeSkipInScope(AutomationElement scope,int direction){
+ var cache=new CacheRequest();
+ cache.Add(AutomationElement.ClassNameProperty);
+ cache.Add(AutomationElement.AutomationIdProperty);
+ cache.Add(AutomationElement.NameProperty);
+ cache.Add(AutomationElement.IsEnabledProperty);
+ using(cache.Activate()){
+  var buttons=scope.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+  foreach(AutomationElement button in buttons){
+   string cls=button.Cached.ClassName??"",aid=button.Cached.AutomationId??"",nm=button.Cached.Name??"";
+   if(!PlayerScope(cls)||!SkipButton(aid,cls,nm,direction)){
+    if(!(" "+cls+" ").Contains(" yt-icon-button "))continue;
+    var parent=TreeWalker.ControlViewWalker.GetParent(button);
+    if(parent==null)continue;
+    var css=parent.Current.ClassName??"";
+    if(!PlayerScope(css)||!SkipButton("",css,"",direction))continue;
+   }
+   object action;
+   if(!button.Cached.IsEnabled||!button.TryGetCurrentPattern(InvokePattern.Pattern,out action))return false;
+   ((InvokePattern)action).Invoke();return true;
+  }
+ }
+ return false;}
  static bool InvokePlayerSkip(IntPtr h,int direction){
  try{
  uint pid;GetWindowThreadProcessId(h,out pid);
  using(var app=Process.GetProcessById((int)pid))
  if(!String.Equals(app.ProcessName,"chrome",StringComparison.OrdinalIgnoreCase))return false;
- var root=AutomationElement.FromHandle(h);
- var buttons=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
- foreach(AutomationElement button in buttons){
- var props=button.Current;
- if(!PlayerScope(props.ClassName)||!SkipButton(props.AutomationId,props.ClassName,props.Name,direction)){
- if(!(" "+props.ClassName+" ").Contains(" yt-icon-button "))continue;
- var parent=TreeWalker.ControlViewWalker.GetParent(button);
- if(parent==null)continue;
- var css=parent.Current.ClassName??"";
- if(!PlayerScope(css)||!SkipButton("",css,"",direction))continue;
- }
- object action;
- if(!props.IsEnabled||!button.TryGetCurrentPattern(InvokePattern.Pattern,out action))return false;
- ((InvokePattern)action).Invoke();return true;}
+ var bar=GetPlayerBar(h);
+ if(bar!=null&&InvokeSkipInScope(bar,direction))return true;
+ return InvokeSkipInScope(AutomationElement.FromHandle(h),direction);
  }catch{}return false;}
+ static BarTrack ReadBarTrackFast(IntPtr h){
+ if(h==IntPtr.Zero)return null;
+ try{
+  var bar=GetPlayerBar(h);
+  if(bar==null)return null;
+  var cache=new CacheRequest();
+  cache.Add(AutomationElement.NameProperty);
+  cache.Add(AutomationElement.ClassNameProperty);
+  cache.Add(AutomationElement.ControlTypeProperty);
+  using(cache.Activate()){
+   var items=bar.FindAll(TreeScope.Descendants,new OrCondition(
+    new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Text),
+    new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Hyperlink)));
+   for(int idx=0;idx<items.Count;idx++){
+    var item=items[idx];
+    string cls=item.Cached.ClassName??"";
+    string nm=(item.Cached.Name??"").Trim();
+    if(nm.Length==0||!TitleClass(cls))continue;
+    string art="";
+    if(idx+1<items.Count){
+     string nextName=(items[idx+1].Cached.Name??"").Trim();
+     if(nextName.Length>0)art=nextName.Split(new[]{" • "," · "},StringSplitOptions.None)[0].Trim();
+    }
+    return new BarTrack{Title=nm,Artist=art};
+   }
+  }
+ }catch{}
+ return null;}
  async System.Threading.Tasks.Task SkipFromBar(int direction){
  var h=Locate();if(h==IntPtr.Zero||game||IsDisposed)return;
  if(!await System.Threading.Tasks.Task.Run(()=>InvokePlayerSkip(h,direction)))return;
- await System.Threading.Tasks.Task.Delay(450);
- if(!IsDisposed&&session==null&&Locate()==h)await ReadPausedBar(false);}
+ if(skips.Count>0)return;
+ await System.Threading.Tasks.Task.Delay(180);
+ if(!IsDisposed&&skips.Count==0&&session==null&&Locate()==h)await ReadPausedBar(false);}
+ int skipWatchId;
+ async void WatchSkip(int id,string prevTitle,string prevArtist,int prevRev,int direction){
+ var h=Locate();
+ BarTrack initialDom=h!=IntPtr.Zero?await System.Threading.Tasks.Task.Run(()=>ReadBarTrackFast(h)):null;
+ string baseDomTitle=initialDom!=null?initialDom.Title:"";
+ bool domApplied=false;
+ foreach(int wait in new[]{60,90,110,130,160,200,260,350,450}){
+  await System.Threading.Tasks.Task.Delay(wait);
+  if(IsDisposed||id!=skipWatchId||skips.Count>0)return;
+  if(revision!=prevRev)return;
+  var target=session;
+  if(target!=null){
+   try{
+    var data=await RunOp(target.TryGetMediaPropertiesAsync());
+    if(IsDisposed||id!=skipWatchId||revision!=prevRev)return;
+    if(data!=null&&!String.IsNullOrWhiteSpace(data.Title)&&(data.Title!=prevTitle||data.Artist!=prevArtist)){
+     RefreshSong();Playback();return;
+    }
+    if(direction<0&&expanded&&!scrub){UpdateTime();RenderGlass();}
+   }catch{}
+  }
+  if(!domApplied&&h!=IntPtr.Zero){
+   var dom=await System.Threading.Tasks.Task.Run(()=>ReadBarTrackFast(h));
+   if(IsDisposed||id!=skipWatchId||revision!=prevRev)return;
+   if(dom!=null&&!String.IsNullOrWhiteSpace(dom.Title)&&dom.Title!=baseDomTitle&&dom.Title!=prevTitle){
+    domApplied=true;
+    if(cover!=null){cover.Dispose();cover=null;}
+    title=dom.Title;
+    if(!String.IsNullOrWhiteSpace(dom.Artist))artist=dom.Artist;
+    Text=title+" / "+artist;
+    elapsed=0;
+    if(IsHandleCreated&&Visible)DrawGlass();else RenderGlass();
+   }
+  }
+ }
+ }
  async void Skip(int direction){
  if(session==null&&manager!=null&&waiting==null)SelectMusic();
  skips.Enqueue(direction);
  if(sending){FlashSkip(direction);return;}
  sending=true;
+ int lastDir=direction;
+ string prevTitle=title,prevArtist=artist;
+ int prevRev=revision;
  try{
  while(skips.Count>0&&!IsDisposed){
- int d=skips.Dequeue();var target=session;
+ int d=skips.Dequeue();lastDir=d;var target=session;
  if(target==null&&waiting!=null){FlashSkip(d);target=await waiting.Task;if(IsDisposed)return;}
  if(game){skips.Clear();break;}
  if(target==null){FlashSkip(d);await SkipFromBar(d);continue;}
@@ -1019,7 +1105,8 @@ partial class Mini:Form{
  if(!await command&&!IsDisposed){SelectMusic();await SkipFromBar(d);}
  }catch{if(!IsDisposed)SelectMusic();}
  }
- }finally{sending=false;}}
+ }finally{sending=false;}
+ if(!IsDisposed&&!game&&skips.Count==0)WatchSkip(++skipWatchId,prevTitle,prevArtist,prevRev,lastDir);}
  protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);e=Logical(e);if(game)return;drag=e.Location;pressedSong=title;pressedArtist=artist;start=Cursor.Position;moved=false;if(e.Button==MouseButtons.Left&&drag.Y>=48){if(drag.X<36){Skip(-1);return;}if(drag.X>70&&drag.X<102){Skip(1);return;}if(VolumeHit(drag))SetLevel(e.X);else if(drag.X>=226)return;else if(drag.X>=102&&canSeek){scrubSession=session;scrubRevision=revision;scrub=true;PreviewTime(e.X);}}}
  protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=Logical(e);if(game)return;if(scrub&&e.Button==MouseButtons.Left){PreviewTime(e.X);return;}if(e.Button==MouseButtons.Left&&Capture&&VolumeHit(drag)){SetLevel(e.X);return;}if(!fixedPlace&&e.Button==MouseButtons.Left&&drag.Y<48&&drag.X<(SpotifyApp?177:151)&&(moved||Math.Abs(Cursor.Position.X-start.X)>4||Math.Abs(Cursor.Position.Y-start.Y)>4)){moved=true;var area=Screen.FromPoint(Cursor.Position).WorkingArea;home=ClampHome(area,new Point(Left+Scaled(e.X-drag.X),Top+Scaled(e.Y-drag.Y)),Scaled(316),Scaled(96));Location=home;}}
  static bool CloseHit(Point p){return new Rectangle(279,10,30,30).Contains(p);}
@@ -1038,10 +1125,13 @@ partial class Mini:Form{
  await ControlTrack();}
  const string UnmuteLabels="Sesi aç|Sesi Aç|Unmute|Ton einschalten|Activar sonido|Réactiver le son|Riattiva audio|Ativar som";
  static AutomationElement FindUnmuteButton(AutomationElement root){
- var buttons=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
- foreach(AutomationElement b in buttons){
-  string name=b.Current.Name??"";
-  if(Named(UnmuteLabels,name))return b;
+ var cache=new CacheRequest();cache.Add(AutomationElement.NameProperty);
+ using(cache.Activate()){
+  var buttons=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+  foreach(AutomationElement b in buttons){
+   string name=b.Cached.Name??"";
+   if(Named(UnmuteLabels,name))return b;
+  }
  }
  return null;}
  static bool IsPlayerMuted(IntPtr h){
@@ -1049,11 +1139,11 @@ partial class Mini:Form{
  try{
   uint pid;GetWindowThreadProcessId(h,out pid);
   using(var p=Process.GetProcessById((int)pid))if(p.ProcessName!="chrome")return false;
-  var root=AutomationElement.FromHandle(h);
-  if(FindUnmuteButton(root)!=null)return true;
+  var scope=GetPlayerBar(h)??AutomationElement.FromHandle(h);
+  if(FindUnmuteButton(scope)!=null)return true;
   var filter=new OrCondition(new PropertyCondition(AutomationElement.AutomationIdProperty,"volume-slider"),
    new PropertyCondition(AutomationElement.ClassNameProperty,"expand-volume-slider style-scope ytmusic-player-bar"));
-  var slider=root.FindFirst(TreeScope.Descendants,filter);
+  var slider=scope.FindFirst(TreeScope.Descendants,filter);
   object r;
   if(slider!=null&&PlayerScope(slider.Current.ClassName)&&slider.TryGetCurrentPattern(RangeValuePattern.Pattern,out r)){
    var range=(RangeValuePattern)r;

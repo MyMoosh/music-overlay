@@ -32,13 +32,29 @@ partial class Mini {
  if((group.Current.Name??"").IndexOf(target,StringComparison.OrdinalIgnoreCase)>=0)return true;
  return group.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,target,PropertyConditionFlags.IgnoreCase))!=null;}
  static bool IsSpotifyRating { get {return SpotifyApp;} }
+ static readonly object barCacheLock=new object();
+ static IntPtr barCacheHwnd;
+ static AutomationElement barCacheElement;
+ static AutomationElement GetPlayerBar(IntPtr h,bool forceRefresh=false){
+ if(IsSpotifyRating||h==IntPtr.Zero)return null;
+ lock(barCacheLock){
+  if(!forceRefresh&&barCacheHwnd==h&&barCacheElement!=null){
+   try{var _=barCacheElement.Current.ControlType;return barCacheElement;}
+   catch{barCacheElement=null;barCacheHwnd=IntPtr.Zero;}
+  }
+ }
+ try{
+  var root=AutomationElement.FromHandle(h);
+  var bar=root.FindFirst(TreeScope.Descendants,new AndCondition(
+   new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.ToolBar),
+   new PropertyCondition(AutomationElement.ClassNameProperty,"style-scope ytmusic-app")));
+  lock(barCacheLock){barCacheHwnd=h;barCacheElement=bar;}
+  return bar;
+ }catch{return null;}
+ }
  static bool CurrentRatingTitle(AutomationElement root,string song){
  string target=(song??"").Trim();
  if(target.Length==0)return false;
- var labels=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,target,PropertyConditionFlags.IgnoreCase));
- foreach(AutomationElement item in labels){
- string css=" "+item.Current.ClassName+" ";
- if(css.Contains(" title ")&&(css.Contains(" ytmusic-player-bar ")||css.Contains(" ytmusic-player-controls ")))return true;}
  var bar=root.FindFirst(TreeScope.Descendants,new OrCondition(
   new PropertyCondition(AutomationElement.ClassNameProperty,"title style-scope ytmusic-player-bar"),
   new PropertyCondition(AutomationElement.ClassNameProperty,"title style-scope ytmusic-player-controls")));
@@ -46,6 +62,10 @@ partial class Mini {
   string actual=(bar.Current.Name??"").Trim();
   if(actual.Length>0&&String.Equals(actual,target,StringComparison.OrdinalIgnoreCase))return true;
  }
+ var labels=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,target,PropertyConditionFlags.IgnoreCase));
+ foreach(AutomationElement item in labels){
+ string css=" "+item.Current.ClassName+" ";
+ if(css.Contains(" title ")&&(css.Contains(" ytmusic-player-bar ")||css.Contains(" ytmusic-player-controls ")))return true;}
  return false;}
  [System.Runtime.InteropServices.DllImport("user32.dll")]static extern bool SetLayeredWindowAttributes(IntPtr h,uint key,byte alpha,uint flags);
  static RatingData GetRating(IntPtr h,IntPtr overlayHandle,string song,int action,Func<bool> valid){
@@ -156,73 +176,78 @@ partial class Mini {
  using(var p=Process.GetProcessById((int)pid))
  if(!String.Equals(p.ProcessName,SpotifyApp?"Spotify":"chrome",StringComparison.OrdinalIgnoreCase))return result;
  var root=AutomationElement.FromHandle(h);
+ var scope=IsSpotifyRating?root:(GetPlayerBar(h)??root);
  var cache=new CacheRequest();cache.Add(AutomationElement.NameProperty);
  var walker=TreeWalker.ControlViewWalker;
- using(cache.Activate()){
- var buttons=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
- foreach(AutomationElement button in buttons){
- var name=button.Cached.Name??"";
- if(IsSpotifyRating){
- bool add=Named(SaveLabels,name),remove=Named(RemoveLabels,name),playlist=Named(PlaylistLabels,name),savedLabel=Named(SavedLabels,name);
- if(!add&&!remove&&!playlist&&!savedLabel)continue;
- var parent=walker.GetParent(button);
- var area=parent==null?null:walker.GetParent(parent);
- if(area==null||area.Current.AutomationId=="main"||(!HasSong(parent,song)&&!HasSong(area,song)))continue;
- var bounds=root.Current.BoundingRectangle;var pos=button.Current.BoundingRectangle;
- if(!bounds.IsEmpty&&!pos.IsEmpty&&(pos.Top<bounds.Top+bounds.Height*.65||pos.Left>bounds.Left+bounds.Width*.60))continue;
- string css=button.Current.ClassName??"";
- bool isSaved=remove||savedLabel||(playlist&&css.IndexOf("bright-accent",StringComparison.OrdinalIgnoreCase)>=0);
- result.up=isSaved?1:0;
- if(action==1&&button.Current.IsEnabled&&button.Current.Name==name&&(HasSong(parent,song)||HasSong(area,song))&&valid()){
-  if(add||remove){
-   if(TriggerButton(button)){result.sent=true;result.up=add?1:0;}
-  }else if(TriggerButton(button)){
-   AutomationElement cb=null;
-   for(int i=0;i<8&&cb==null;i++){System.Threading.Thread.Sleep(70);cb=FindLikedCheckbox(root);}
-   if(cb!=null){
-    object tp;
-    if(cb.TryGetCurrentPattern(TogglePattern.Pattern,out tp)){
-     var toggle=(TogglePattern)tp;
-     bool wantOn=!isSaved;
-     bool isOn=toggle.Current.ToggleState==ToggleState.On;
-     if(isOn!=wantOn){toggle.Toggle();System.Threading.Thread.Sleep(150);}
-     bool committed=false;
-     for(int d=0;d<4&&!committed;d++){
-      if(d>0)System.Threading.Thread.Sleep(70);
-      committed=InvokeNamedButton(root,DoneLabels);
-     }
-     if(!committed)InvokeNamedButton(root,CancelLabels);
-     if(committed){result.sent=true;result.up=wantOn?1:0;}
-    }else{InvokeNamedButton(root,CancelLabels);}
-   }else{
-    // One-click add without opening popover
-    string afterCss=button.Current.ClassName??"";
-    bool nowSaved=afterCss.IndexOf("bright-accent",StringComparison.OrdinalIgnoreCase)>=0||Named(SavedLabels,button.Current.Name??"")||Named(RemoveLabels,button.Current.Name??"");
-    if(nowSaved!=isSaved){result.sent=true;result.up=nowSaved?1:0;}
+ Func<AutomationElement,bool> scan=targetRoot=>{
+  using(cache.Activate()){
+  var buttons=targetRoot.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+  foreach(AutomationElement button in buttons){
+  var name=button.Cached.Name??"";
+  if(IsSpotifyRating){
+  bool add=Named(SaveLabels,name),remove=Named(RemoveLabels,name),playlist=Named(PlaylistLabels,name),savedLabel=Named(SavedLabels,name);
+  if(!add&&!remove&&!playlist&&!savedLabel)continue;
+  var parent=walker.GetParent(button);
+  var area=parent==null?null:walker.GetParent(parent);
+  if(area==null||area.Current.AutomationId=="main"||(!HasSong(parent,song)&&!HasSong(area,song)))continue;
+  var bounds=root.Current.BoundingRectangle;var pos=button.Current.BoundingRectangle;
+  if(!bounds.IsEmpty&&!pos.IsEmpty&&(pos.Top<bounds.Top+bounds.Height*.65||pos.Left>bounds.Left+bounds.Width*.60))continue;
+  string css=button.Current.ClassName??"";
+  bool isSaved=remove||savedLabel||(playlist&&css.IndexOf("bright-accent",StringComparison.OrdinalIgnoreCase)>=0);
+  result.up=isSaved?1:0;
+  if(action==1&&button.Current.IsEnabled&&button.Current.Name==name&&(HasSong(parent,song)||HasSong(area,song))&&valid()){
+   if(add||remove){
+    if(TriggerButton(button)){result.sent=true;result.up=add?1:0;}
+   }else if(TriggerButton(button)){
+    AutomationElement cb=null;
+    for(int i=0;i<8&&cb==null;i++){System.Threading.Thread.Sleep(70);cb=FindLikedCheckbox(root);}
+    if(cb!=null){
+     object tp;
+     if(cb.TryGetCurrentPattern(TogglePattern.Pattern,out tp)){
+      var toggle=(TogglePattern)tp;
+      bool wantOn=!isSaved;
+      bool isOn=toggle.Current.ToggleState==ToggleState.On;
+      if(isOn!=wantOn){toggle.Toggle();System.Threading.Thread.Sleep(150);}
+      bool committed=false;
+      for(int d=0;d<4&&!committed;d++){
+       if(d>0)System.Threading.Thread.Sleep(70);
+       committed=InvokeNamedButton(root,DoneLabels);
+      }
+      if(!committed)InvokeNamedButton(root,CancelLabels);
+      if(committed){result.sent=true;result.up=wantOn?1:0;}
+     }else{InvokeNamedButton(root,CancelLabels);}
+    }else{
+     // One-click add without opening popover
+     string afterCss=button.Current.ClassName??"";
+     bool nowSaved=afterCss.IndexOf("bright-accent",StringComparison.OrdinalIgnoreCase)>=0||Named(SavedLabels,button.Current.Name??"")||Named(RemoveLabels,button.Current.Name??"");
+     if(nowSaved!=isSaved){result.sent=true;result.up=nowSaved?1:0;}
+    }
    }
   }
- }
- return result;
- }else{
- int dir=Named(Likes,name)?1:Named(Dislikes,name)?-1:0;
- if(dir==0)continue;
- var parent=walker.GetParent(button);
- bool match=false;
- for(int depth=0;depth<3&&parent!=null;depth++){
- var css=" "+parent.Current.ClassName+" ";
- if(css.Contains(" ytmusic-player-bar ")||css.Contains(" ytmusic-player-controls ")){match=true;break;}
- parent=walker.GetParent(parent);}
- if(!match)continue;
- object pattern;
- if(!button.TryGetCurrentPattern(TogglePattern.Pattern,out pattern))continue;
- var toggle=(TogglePattern)pattern;
- int state=toggle.Current.ToggleState==ToggleState.On?1:0;
- if(dir==1)result.up=state;else result.down=state;
- if(action==dir&&button.Current.IsEnabled&&CurrentRatingTitle(root,song)&&button.Current.Name==name&&valid()){
- toggle.Toggle();result.sent=true;return result;}
- }
- }
- }
+  return true;
+  }else{
+  int dir=Named(Likes,name)?1:Named(Dislikes,name)?-1:0;
+  if(dir==0)continue;
+  var parent=walker.GetParent(button);
+  bool match=false;
+  for(int depth=0;depth<3&&parent!=null;depth++){
+  var css=" "+parent.Current.ClassName+" ";
+  if(css.Contains(" ytmusic-player-bar ")||css.Contains(" ytmusic-player-controls ")){match=true;break;}
+  parent=walker.GetParent(parent);}
+  if(!match)continue;
+  object pattern;
+  if(!button.TryGetCurrentPattern(TogglePattern.Pattern,out pattern))continue;
+  var toggle=(TogglePattern)pattern;
+  int state=toggle.Current.ToggleState==ToggleState.On?1:0;
+  if(dir==1)result.up=state;else result.down=state;
+  if(action==dir&&button.Current.IsEnabled&&CurrentRatingTitle(targetRoot,song)&&button.Current.Name==name&&valid()){
+  toggle.Toggle();result.sent=true;return true;}
+  }
+  }
+  }
+  return false;
+ };
+ if(!scan(scope)&&!IsSpotifyRating&&action!=0&&scope!=root&&result.up<0&&result.down<0)scan(root);
  }catch(Exception ex){LogMedia("rating",ex);}
  return result;}
  RatingData rating=new RatingData();
@@ -260,7 +285,7 @@ partial class Mini {
  finally{if(action!=0){ratingBusy=false;if(!IsDisposed)PositionButton();}if(!IsDisposed&&expanded){RenderGlass();if(action!=0&&(title!=song||artist!=by))RatingChanged();}}
  }
  void RatingChanged(){
- if(expanded&&(title!=ratedSong||artist!=ratedArtist))ReadRating(0);}
+ if(expanded&&!sending&&(title!=ratedSong||artist!=ratedArtist))ReadRating(0);}
  void PaintRatings(Graphics g){
  bool known=title==ratedSong&&artist==ratedArtist;
  DrawRating(g,SpotifyApp?190:164,1,known?rating.up:-1);
