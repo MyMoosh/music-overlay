@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.IO;
 using Windows.Media.Control;
 using S=Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
+[assembly: System.Reflection.AssemblyProduct("YouTube Music Overlay")]
 class Mini:Form{
  static System.Threading.Tasks.Task<T> RunOp<T>(Windows.Foundation.IAsyncOperation<T> op){
  var t=new System.Threading.Tasks.TaskCompletionSource<T>();
@@ -25,8 +26,8 @@ class Mini:Form{
  [STAThread] static void Main(string[] args){
  SetProcessDPIAware();
  bool first, silent=Array.IndexOf(args,"--background")>=0;
- using(var signal=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,"Local\\MusicMini.OpenMusic.26"))
- using(var m=new System.Threading.Mutex(true,"Local\\MusicMini.Widget.1",out first)){
+ using(var signal=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,"Local\\YouTubeMusicOverlay.OpenMusic.26"))
+ using(var m=new System.Threading.Mutex(true,"Local\\YouTubeMusicOverlay.Widget.1",out first)){
  if(!first){if(!silent)signal.Set();return;}
  Application.EnableVisualStyles();
  using(var ui=new Mini()){
@@ -38,18 +39,18 @@ class Mini:Form{
  }}}
  Mini(){
  SetStyle(ControlStyles.Selectable,false);
- Text="YouTube Music Mini";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;DoubleBuffered=true;StartPosition=FormStartPosition.Manual;
+ Text="YouTube Music Overlay";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;DoubleBuffered=true;StartPosition=FormStartPosition.Manual;
  BackColor=Color.FromArgb(27,26,33);TopMost=true;ClientSize=new Size(198,48);
  LoadPrefs();home=CenterHome();Location=home;FormClosing+=(o,e)=>ClosePanel(false);
  clock.Tick+=(o,e)=>{if(!scrub){UpdateTime();RenderGlass();}};FormClosed+=(o,e)=>{clock.Dispose();DropLayer();if(cover!=null)cover.Dispose();};Expand(false);
- var menu=new ContextMenuStrip();menu.Items.Add("Mini pencereyi aç / gizle",null,(o,e)=>OpenMusic());
+ var menu=new ContextMenuStrip();menu.Items.Add("Müzik penceresini aç / gizle",null,(o,e)=>OpenMusic());
  var pin=new ToolStripMenuItem("Her zaman üstte"){CheckOnClick=true,Checked=true};pin.CheckedChanged+=(o,e)=>TopMost=pin.Checked;menu.Items.Add(pin);
  menu.Items.Add("Widget'ı kapat",null,(o,e)=>Close());ContextMenuStrip=menu; menu.Items.Insert(1,new ToolStripMenuItem("Görev çubuğuna geri getir",null,(o,e)=>{ClosePanel(false);var h=Locate();if(h!=IntPtr.Zero&&!IsWindowVisible(h))ShowWindow(h,7);}));
  menu.Items.Insert(0,fixItem);fixItem.Checked=fixedPlace;fixItem.Click+=(o,e)=>TogglePlace();
  menu.Items.Insert(1,gameItem);gameItem.Click+=(o,e)=>ToggleGame();
  menu.Items.Insert(2,Preferences());menu.Items.Insert(3,new ToolStripSeparator());
  StyleMenu(menu);
- Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);rescue.Icon=Icon;rescue.Text="Music Mini • Oyun kilidini kaldır";
+ Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);rescue.Icon=Icon;rescue.Text="YouTube Music Overlay • Oyun kilidini kaldır";
  rescue.MouseClick+=(o,e)=>{if(game)ToggleGame();};
  FormClosed+=(o,e)=>{keysReady=false;if(registered)UnregisterHotKey(Handle,73);keyCheck.Dispose();rescue.Dispose();};
  Shown+=async(o,e)=>{keysReady=true;BindKeys();
@@ -171,7 +172,7 @@ class Mini:Form{
  if(IsDisposed)return;
  if(session!=null)return;
  if(cover!=null){cover.Dispose();cover=null;}
- title="YouTube Music";artist="Açmak için oynat’a bas";source="";Text="YouTube Music Mini";
+ title="YouTube Music";artist="Açmak için oynat’a bas";source="";Text="YouTube Music Overlay";
  playing=false;clock.Stop();duration=elapsed=0;RenderGlass();}
  void ResumeTrack(){
  var gate=waiting;waiting=null;if(gate!=null)gate.TrySetResult(session);}
@@ -253,7 +254,7 @@ class Mini:Form{
  protected override void WndProc(ref Message m){
  if(m.Msg==WM_MOUSEACTIVATE){m.Result=new IntPtr(MA_NOACTIVATE);return;}
  base.WndProc(ref m);}
- public DownButton(){SetStyle(ControlStyles.Selectable,false);Text="Music Mini - Küçült";ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;TopMost=true;DoubleBuffered=true;BackColor=Color.FromArgb(33,33,35);Cursor=Cursors.Hand;}
+ public DownButton(){SetStyle(ControlStyles.Selectable,false);Text="YouTube Music Overlay - Küçült";ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;TopMost=true;DoubleBuffered=true;BackColor=Color.FromArgb(33,33,35);Cursor=Cursors.Hand;}
  protected override bool ShowWithoutActivation{get{return true;}}
  protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);BackColor=Color.FromArgb(76,57,65);}
  protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);BackColor=Color.FromArgb(33,33,35);}
@@ -536,7 +537,7 @@ class Mini:Form{
  class Frost:ToolStripRenderer{
  public static string Glyph(string t){string icon=null;
  if(t=="Kullanım kılavuzu")icon="\uE897";else if(t.StartsWith("Konumu"))icon="\uE718";else if(t.StartsWith("Oyun"))icon="\uE72E";
- else if(t=="Ayarlar")icon="\uE713";else if(t.StartsWith("Mini"))icon="\uE8A7";
+ else if(t=="Ayarlar")icon="\uE713";else if(t.StartsWith("Müzik penceresini"))icon="\uE8A7";
  else if(t.StartsWith("Görev"))icon="\uE73F";else if(t.StartsWith("Her zaman"))icon="\uE74A";
  else if(t==DismissText||t=="Widget'ı kapat")icon="\uE711";else if(t=="Boyut")icon="\uE8A3";
  else if(t=="Saydamlık")icon="\uE706";else if(t=="Tema")icon="\uE790";else if(t.StartsWith("Varsayılan"))icon="\uE72C";
@@ -581,7 +582,7 @@ class Mini:Form{
  Form guide;
  void ShowGuide(){
  if(guide!=null&&!guide.IsDisposed){guide.Activate();return;}
- var f=new Form{Text="YouTube Music Mini • Kullanım kılavuzu",Icon=Icon,ClientSize=new Size(458,436),
+ var f=new Form{Text="YouTube Music Overlay • Kullanım kılavuzu",Icon=Icon,ClientSize=new Size(458,436),
  FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,
  StartPosition=FormStartPosition.Manual,ShowInTaskbar=false,TopMost=TopMost,
  BackColor=A(255,0x19162a),KeyPreview=true,AutoScaleMode=AutoScaleMode.None};

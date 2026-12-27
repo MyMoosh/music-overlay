@@ -1,12 +1,12 @@
 <div align="center">
-<h1>Music Mini & Spotify Mini</h1>
+<h1>Music Overlay – Spotify & YouTube Music</h1>
 <p>Windows 11 için iki küçük, saydam müzik kumandası. Oyundan çıkmadan şarkı değiştir, ses seviyesini ayarla ve ara.</p>
 <img src="docs/controls.png" width="620" alt="Mor kristal temasıyla oynatma, süre ve ses kontrolleri">
 <p><strong>Mor kristal · %10 saydamlık</strong><br>İki widget da ilk kurulumda bu görünümle açılır. Kayıtlı ayarların güncellemede korunur.</p>
 <table>
 <tr>
-<td align="center" width="300"><img src="assets/MusicMini.png" width="88" alt="Music Mini"><br><strong>YouTube Music Mini</strong><br>Chrome web uygulaması<br><br><a href="https://github.com/MyMoosh/youtubemusicfreewidget-/releases/latest/download/MusicMini-Setup.exe"><b>YouTube Music Mini indir (.exe)</b></a></td>
-<td align="center" width="300"><img src="spotify/assets/SpotifyMini.png" width="88" alt="Spotify Mini"><br><strong>Spotify Mini</strong><br>Spotify masaüstü uygulaması<br><br><a href="https://github.com/MyMoosh/youtubemusicfreewidget-/releases/latest/download/SpotifyMini-Setup.exe"><b>Spotify Mini indir (.exe)</b></a></td>
+<td align="center" width="300"><img src="assets/YouTubeMusicOverlay.png" width="88" alt="YouTube Music Overlay"><br><strong>YouTube Music Overlay</strong><br>Chrome web uygulaması<br><br><a href="https://github.com/MyMoosh/youtubemusicfreewidget-/releases/latest/download/YouTubeMusicOverlay-Setup.exe"><b>YouTube Music Overlay indir (.exe)</b></a></td>
+<td align="center" width="300"><img src="spotify/assets/SpotifyOverlay.png" width="88" alt="Spotify Overlay"><br><strong>Spotify Overlay</strong><br>Spotify masaüstü uygulaması<br><br><a href="https://github.com/MyMoosh/youtubemusicfreewidget-/releases/latest/download/SpotifyOverlay-Setup.exe"><b>Spotify Overlay indir (.exe)</b></a></td>
 </tr>
 </table>
 <p><a href="https://github.com/MyMoosh/youtubemusicfreewidget-/releases/latest">Sürüm notları ve SHA-256 değerleri</a> · Windows 11 x64</p>
@@ -41,8 +41,8 @@ _Görseller widget’ın kendi çizim koduyla oluşturuldu. Şarkı bilgileri ve
 
 İstediğin widget’ı indir. İkisini de kurabilirsin. Masaüstü kısayolu ve Windows açılışında başlatma seçenekleri birbirinden bağımsızdır.
 
-- **YouTube Music Mini** için `MusicMini-Setup.exe` dosyasını çalıştır. Kurucu gerekirse [YouTube Music](https://music.youtube.com/) yükleme penceresini Chrome’da açmayı dener. Yüklemeyi onayla. Pencere açılmazsa [kurulum videosuna](https://youtube.com/shorts/m8-C2w8IstU?si=iKUHVoSqv5-iPaTj) bak.
-- **Spotify Mini** için `SpotifyMini-Setup.exe` dosyasını çalıştır. Spotify eksikse kurucu [resmi indirme sayfasını](https://www.spotify.com/download/windows/) açar. Spotify’ı yükleyip oturum aç. Kurucu uygulamayı algıladığında devam eder.
+- **YouTube Music Overlay** için `YouTubeMusicOverlay-Setup.exe` dosyasını çalıştır. Kurucu gerekirse [YouTube Music](https://music.youtube.com/) yükleme penceresini Chrome’da açmayı dener. Yüklemeyi onayla. Pencere açılmazsa [kurulum videosuna](https://youtube.com/shorts/m8-C2w8IstU?si=iKUHVoSqv5-iPaTj) bak.
+- **Spotify Overlay** için `SpotifyOverlay-Setup.exe` dosyasını çalıştır. Spotify eksikse kurucu [resmi indirme sayfasını](https://www.spotify.com/download/windows/) açar. Spotify’ı yükleyip oturum aç. Kurucu uygulamayı algıladığında devam eder.
 
 Başlat menüsünden widget’ı aç. Widget ana ekranın ortasında açılır. Kısayola yeniden tıklarsan merkeze döner. Müzik penceresi öne gelmez. Oynatıcı son parçayı bildiriyorsa bilgileri widget’ta görürsün. Henüz parça seçilmediyse başlığa tıklayıp müzik uygulamasından bir şarkı seç. Kurulum dosyaları dijital olarak imzalanmadı. Windows uyarı gösterebilir. Sürümdeki `SHA256SUMS.txt` dosyası her iki kurucunun SHA-256 değerlerini içerir.
 
@@ -62,8 +62,8 @@ Her iki uygulamada da **Alt + K** oyun kilidini açar ve kapatır. Kısayol kull
 ## Bilinen sınırlar
 
 - İki widget da Windows medya oturumunu kullanır. Şarkıda ileri geri sarma desteği oynatıcıya bağlıdır. Oyunlarda kenarlıksız tam ekran önerilir. Özel tam ekran modunda görünürlük garanti edilmez.
-- YouTube Music Mini ses ayarı diğer Chrome sekmelerini de etkileyebilir. Sayfa yakınlaştırmasını sıfırlamak için Ctrl + 0 kullan. Chrome sürümü ve dil ayarı otomatik kurulumu etkileyebilir.
-- Spotify Mini masaüstü uygulamasının sesini ayarlar. Spotify’ın pencere boyutu ve arama davranışı sürüme göre değişebilir. Bu ilk Spotify sürümü farklı bilgisayarlarda kapsamlı olarak denenmedi.
+- YouTube Music Overlay ses ayarı diğer Chrome sekmelerini de etkileyebilir. Sayfa yakınlaştırmasını sıfırlamak için Ctrl + 0 kullan. Chrome sürümü ve dil ayarı otomatik kurulumu etkileyebilir.
+- Spotify Overlay masaüstü uygulamasının sesini ayarlar. Spotify’ın pencere boyutu ve arama davranışı sürüme göre değişebilir. Bu ilk Spotify sürümü farklı bilgisayarlarda kapsamlı olarak denenmedi.
 
 ## Güncelleme ve kaldırma
 
@@ -71,8 +71,8 @@ Müzik penceresini sağ tık menüsünden görev çubuğuna geri getir ve widget
 
 | Widget | Kurulum klasörü | Kaynak | Derleme |
 | --- | --- | --- | --- |
-| YouTube Music Mini | `%LOCALAPPDATA%\Programs\MusicMini` | [Widget](src/Mini.cs) · [Kurucu](installer/Setup.cs) | `.\build.ps1` |
-| Spotify Mini | `%LOCALAPPDATA%\Programs\SpotifyMini` | [Widget](spotify/src/Mini.cs) · [Kurucu](spotify/installer/Setup.cs) | `.\spotify\build.ps1` |
+| YouTube Music Overlay | `%LOCALAPPDATA%\Programs\YouTubeMusicOverlay` | [Widget](src/Mini.cs) · [Kurucu](installer/Setup.cs) | `.\build.ps1` |
+| Spotify Overlay | `%LOCALAPPDATA%\Programs\SpotifyOverlay` | [Widget](spotify/src/Mini.cs) · [Kurucu](spotify/installer/Setup.cs) | `.\spotify\build.ps1` |
 
 Derleme komutlarını depo kökünde PowerShell ile çalıştır. Windows x64, .NET Framework 4.x derleyicisi ve Windows WinMetadata dosyaları gerekir. Çıktılar ilgili projenin `bin` klasörüne yazılır.
 

@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 
+[assembly: System.Reflection.AssemblyProduct("Spotify Overlay")]
 internal static class SafeInstall {
     static void CheckPath(string path) {
         for (; path != null; path = Path.GetDirectoryName(path)) {
@@ -19,7 +20,7 @@ internal static class SafeInstall {
     internal static void Verify(Stream data, string expected) {
         using (var sha = SHA256.Create()) {
             if (data == null || !String.Equals(BitConverter.ToString(sha.ComputeHash(data)).Replace("-", ""), expected, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Spotify Mini bütünlük doğrulaması başarısız.");
+                throw new InvalidDataException("Spotify Overlay bütünlük doğrulaması başarısız.");
         }
     }
 
@@ -57,13 +58,33 @@ internal static class SafeInstall {
     }
 }
 class Setup:Form{
+ const string previousName="SpotifyMini";
+ const string previousShortcut="Spotify Mini.lnk";
+ static string PreviousDir {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs",previousName);}}
+ static bool OwnsLegacyLink(string path){
+ if(!File.Exists(path)||(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)return false;
+ dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+ dynamic link=shell.CreateShortcut(path);
+ return String.Equals((string)link.TargetPath,Path.Combine(PreviousDir,previousName+".exe"),StringComparison.OrdinalIgnoreCase);
+ }
+ static void ImportAppearance(string dir){
+ string source=Path.Combine(PreviousDir,"appearance.txt"),dest=Path.Combine(dir,"appearance.txt");
+ if(File.Exists(dest)||!File.Exists(source))return;
+ if((File.GetAttributes(PreviousDir)&FileAttributes.ReparsePoint)!=0||
+ (File.GetAttributes(source)&FileAttributes.ReparsePoint)!=0||new FileInfo(source).Length>128)return;
+ string[] v=File.ReadAllLines(source);
+ int size,fade,theme;
+ if(v.Length==3&&int.TryParse(v[0],out size)&&int.TryParse(v[1],out fade)&&int.TryParse(v[2],out theme))
+ using(var w=new StreamWriter(new FileStream(dest,FileMode.CreateNew,FileAccess.Write))){
+ w.WriteLine(size);w.WriteLine(fade);w.WriteLine(theme);}
+ }
  [System.Runtime.InteropServices.DllImport("shell32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
  static extern void SHChangeNotify(int change,uint flags,string path,IntPtr unused);
  static string InstallIcon(string dir){
  using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream("WidgetIcon"))
  using(var sha=SHA256.Create()){
  var digest=BitConverter.ToString(sha.ComputeHash(input)).Replace("-","");
- var file=Path.Combine(dir,"SpotifyMini-"+digest.Substring(0,12)+".ico");
+ var file=Path.Combine(dir,"SpotifyOverlay-"+digest.Substring(0,12)+".ico");
  input.Position=0;
  SafeInstall.Write(input,file,digest);
  return file;
@@ -106,38 +127,43 @@ class Setup:Form{
  Copy(hints[i],109,246+37*i,264,32,14,0xe7e2f5);}
  }
  Setup(){
- Text="Spotify Mini kurulumu";AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(794,416);DoubleBuffered=true;BackColor=Ink(0x19162a);ForeColor=Color.White;StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;Font=Face(14);
+ Text="Spotify Overlay kurulumu";AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(794,416);DoubleBuffered=true;BackColor=Ink(0x19162a);ForeColor=Color.White;StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;Font=Face(14);
  Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
  bool found=Found();
  if(found)Copy("Kılavuza daha sonra Ayarlar → Kullanım kılavuzu menüsünden ulaşabilirsin.",414,126,350,52,14,0xd5baff);
- GuidePanel();Copy("Spotify Mini",468,23,300,32,22,0xffffff,true);Copy("Kurulum",469,53,280,22,14,0xd5baff,true);
+ GuidePanel();Copy("Spotify Overlay",468,23,300,32,22,0xffffff,true);Copy("Kurulum",469,53,280,22,14,0xd5baff,true);
  var status=new Label{Text=found?"Spotify masaüstü uygulaması bulundu.":"Spotify kurulumu için resmi indirme sayfası açılır. Spotify yüklenince widget kurulumu devam eder.",Bounds=new Rectangle(414,91,354,found?30:65),ForeColor=Ink(0xebe7fa)};Controls.Add(status);
  var guide=new LinkLabel{Text="Spotify masaüstü uygulamasını indir",Visible=!found,Bounds=new Rectangle(414,158,356,30),LinkColor=Ink(0xd5baff),ActiveLinkColor=Color.White,VisitedLinkColor=Ink(0xd5baff)};
  guide.LinkClicked+=(o,e)=>{try{Process.Start(new ProcessStartInfo(download){UseShellExecute=true});}catch{MessageBox.Show(download);}};Controls.Add(guide);
  Copy("Kurulum seçenekleri",414,197,350,28,15,0xd5baff,true);
  var desktop=new CheckBox{Text="Masaüstü kısayolu oluştur",Checked=true,Bounds=new Rectangle(417,229,352,28)};
  var start=new CheckBox{Text="Windows açıldığında widget’ı başlat",Bounds=new Rectangle(417,260,352,28)};
+ start.Checked=OwnsLegacyLink(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),previousShortcut));
  Controls.Add(desktop);Controls.Add(start);
- var install=new Button{Text=found?"Spotify Mini’yi kur":"Spotify ve Spotify Mini’yi kur",Bounds=new Rectangle(414,found?343:309,354,44)};
+ var install=new Button{Text=found?"Spotify Overlay’i kur":"Spotify ile birlikte kur",Bounds=new Rectangle(414,found?343:309,354,44)};
  var skip=new Button{Text="Sadece widget",Visible=!found,Bounds=new Rectangle(414,362,354,32)};
  StyleAction(install,true);StyleAction(skip,false);Controls.Add(skip);
  var stop=new System.Threading.CancellationTokenSource();
  FormClosed+=(o,e)=>stop.Cancel();
  Action setup=()=>{try{
- if(Process.GetProcessesByName("SpotifyMini").Length>0){MessageBox.Show("Önce açık Spotify Mini widget’ını kapat.");return;}
- string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","SpotifyMini");
- string exe=Path.Combine(dir,"SpotifyMini.exe");
+ if(Process.GetProcessesByName(previousName).Length>0||Process.GetProcessesByName("SpotifyOverlay").Length>0){MessageBox.Show("Önce açık Spotify Overlay widget’ını kapat.");return;}
+ string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","SpotifyOverlay");
+ string exe=Path.Combine(dir,"SpotifyOverlay.exe");
  string iconPath=InstallIcon(dir);
  SafeInstall.Package(exe);
+ ImportAppearance(dir);
  dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
  foreach(var folder in new[]{Environment.SpecialFolder.Programs,Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolder.Startup}){
  bool boot=folder==Environment.SpecialFolder.Startup;
- if((boot&&!start.Checked)||(folder==Environment.SpecialFolder.DesktopDirectory&&!desktop.Checked))continue;
- string link=Path.Combine(Environment.GetFolderPath(folder),"Spotify Mini.lnk");
+ string previous=Path.Combine(Environment.GetFolderPath(folder),previousShortcut);
+ if((boot&&!start.Checked)||(folder==Environment.SpecialFolder.DesktopDirectory&&!desktop.Checked)){
+ if(OwnsLegacyLink(previous))File.Delete(previous);
+ continue;}
+ string link=Path.Combine(Environment.GetFolderPath(folder),"Spotify Overlay.lnk");
  dynamic l=shell.CreateShortcut(link);
  if(File.Exists(link)&&!String.Equals((string)l.TargetPath,exe,StringComparison.OrdinalIgnoreCase))continue;
- l.TargetPath=exe;l.Arguments=boot?"--background":"";l.WorkingDirectory=dir;l.IconLocation=iconPath+",0";l.Save();SHChangeNotify(0x2000,5,link,IntPtr.Zero);}
- MessageBox.Show("Spotify Mini kuruldu. Başlat menüsünden açabilirsin.");Close();
+ l.TargetPath=exe;l.Arguments=boot?"--background":"";l.WorkingDirectory=dir;l.IconLocation=iconPath+",0";l.Save();if(OwnsLegacyLink(previous))File.Delete(previous);SHChangeNotify(0x2000,5,link,IntPtr.Zero);}
+ MessageBox.Show("Spotify Overlay kuruldu. Başlat menüsünden açabilirsin.");Close();
  }catch(Exception ex){MessageBox.Show(ex.Message);}};
  skip.Click+=(o,e)=>{if(!install.Enabled)stop.Cancel();setup();};
  install.Click+=async (o,e)=>{

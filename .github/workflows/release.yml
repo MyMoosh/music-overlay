@@ -26,4 +26,4 @@ jobs:
         run: |
           $tag = $env:GITHUB_REF_NAME
           if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid version' }
-          gh release create $tag bin/MusicMini-Setup.exe spotify/bin/SpotifyMini-Setup.exe bin/SHA256SUMS.txt --verify-tag --title "Music Mini & Spotify Mini $tag" --notes-file "docs/$tag.md"
+          gh release create $tag bin/YouTubeMusicOverlay-Setup.exe spotify/bin/SpotifyOverlay-Setup.exe bin/SHA256SUMS.txt --verify-tag --title "Music Overlay – Spotify & YouTube Music $tag" --notes-file "docs/$tag.md"

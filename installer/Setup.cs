@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 
+[assembly: System.Reflection.AssemblyProduct("YouTube Music Overlay")]
 internal static class SafeInstall {
     static void CheckPath(string path) {
         for (; path != null; path = Path.GetDirectoryName(path)) {
@@ -19,7 +20,7 @@ internal static class SafeInstall {
     internal static void Verify(Stream data, string expected) {
         using (var sha = SHA256.Create()) {
             if (data == null || !String.Equals(BitConverter.ToString(sha.ComputeHash(data)).Replace("-", ""), expected, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Music Mini bütünlük doğrulaması başarısız.");
+                throw new InvalidDataException("YouTube Music Overlay bütünlük doğrulaması başarısız.");
         }
     }
 
@@ -57,6 +58,26 @@ internal static class SafeInstall {
     }
 }
 class Setup:Form{
+ const string previousName="MusicMini";
+ const string previousShortcut="YouTube Music Mini.lnk";
+ static string PreviousDir {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs",previousName);}}
+ static bool OwnsLegacyLink(string path){
+ if(!File.Exists(path)||(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)return false;
+ dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+ dynamic link=shell.CreateShortcut(path);
+ return String.Equals((string)link.TargetPath,Path.Combine(PreviousDir,previousName+".exe"),StringComparison.OrdinalIgnoreCase);
+ }
+ static void ImportAppearance(string dir){
+ string source=Path.Combine(PreviousDir,"appearance.txt"),dest=Path.Combine(dir,"appearance.txt");
+ if(File.Exists(dest)||!File.Exists(source))return;
+ if((File.GetAttributes(PreviousDir)&FileAttributes.ReparsePoint)!=0||
+ (File.GetAttributes(source)&FileAttributes.ReparsePoint)!=0||new FileInfo(source).Length>128)return;
+ string[] v=File.ReadAllLines(source);
+ int size,fade,theme;
+ if(v.Length==3&&int.TryParse(v[0],out size)&&int.TryParse(v[1],out fade)&&int.TryParse(v[2],out theme))
+ using(var w=new StreamWriter(new FileStream(dest,FileMode.CreateNew,FileAccess.Write))){
+ w.WriteLine(size);w.WriteLine(fade);w.WriteLine(theme);}
+ }
  const string video="https://youtube.com/shorts/m8-C2w8IstU?si=iKUHVoSqv5-iPaTj";
  static bool Found(){return MusicLaunch.Find()!=null;}
  [STAThread]static void Main(string[] args){if(args.Length==1&&args[0]=="--check"){try{SafeInstall.Package(null);}catch{Environment.ExitCode=1;}return;}Application.EnableVisualStyles();Application.Run(new Setup());}
@@ -95,37 +116,42 @@ class Setup:Form{
  Copy(hints[i],109,246+37*i,264,32,14,0xe7e2f5);}
  }
  Setup(){
- Text="Music Mini kurulumu";AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(794,416);DoubleBuffered=true;BackColor=Ink(0x19162a);ForeColor=Color.White;StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;Font=Face(14);
+ Text="YouTube Music Overlay kurulumu";AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(794,416);DoubleBuffered=true;BackColor=Ink(0x19162a);ForeColor=Color.White;StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;Font=Face(14);
  Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
  bool found=Found();
  if(found)Copy("Kılavuza daha sonra Ayarlar → Kullanım kılavuzu menüsünden ulaşabilirsin.",414,126,350,52,14,0xd5baff);
- GuidePanel();Copy("Music Mini",468,23,300,32,22,0xffffff,true);Copy("Kurulum",469,53,280,22,14,0xd5baff,true);
- var status=new Label{Text=found?"YouTube Music uygulaması bulundu.":"Chrome içinde Yükle seçeneğini onayladığında Music Mini kurulumu otomatik devam eder.",Bounds=new Rectangle(414,91,354,found?30:65),ForeColor=Ink(0xebe7fa)};Controls.Add(status);
+ GuidePanel();Copy("YouTube Music Overlay",468,23,300,32,22,0xffffff,true);Copy("Kurulum",469,53,280,22,14,0xd5baff,true);
+ var status=new Label{Text=found?"YouTube Music uygulaması bulundu.":"Chrome içinde Yükle seçeneğini onayladığında YouTube Music Overlay kurulumu otomatik devam eder.",Bounds=new Rectangle(414,91,354,found?30:65),ForeColor=Ink(0xebe7fa)};Controls.Add(status);
  var guide=new LinkLabel{Text="▶  YouTube Music bilgisayara nasıl yüklenir?",Visible=!found,Bounds=new Rectangle(414,158,356,30),LinkColor=Ink(0xd5baff),ActiveLinkColor=Color.White,VisitedLinkColor=Ink(0xd5baff)};
  guide.LinkClicked+=(o,e)=>{try{Process.Start(new ProcessStartInfo(video){UseShellExecute=true});}catch{MessageBox.Show(video);}};Controls.Add(guide);
  Copy("Kurulum seçenekleri",414,197,350,28,15,0xd5baff,true);
  var desktop=new CheckBox{Text="Masaüstü kısayolu oluştur",Checked=true,Bounds=new Rectangle(417,229,352,28)};
  var start=new CheckBox{Text="Windows açıldığında widget’ı başlat",Bounds=new Rectangle(417,260,352,28)};
+ start.Checked=OwnsLegacyLink(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),previousShortcut));
  Controls.Add(desktop);Controls.Add(start);
- var install=new Button{Text=found?"Music Mini’yi kur":"YouTube Music ve Music Mini’yi kur",Bounds=new Rectangle(414,found?343:309,354,44)};
+ var install=new Button{Text=found?"YouTube Music Overlay’i kur":"YouTube Music ile birlikte kur",Bounds=new Rectangle(414,found?343:309,354,44)};
  var skip=new Button{Text="Sadece widget",Visible=!found,Bounds=new Rectangle(414,362,354,32)};
  StyleAction(install,true);StyleAction(skip,false);Controls.Add(skip);
  var stop=new System.Threading.CancellationTokenSource();
  FormClosed+=(o,e)=>stop.Cancel();
  Action setup=()=>{try{
- if(Process.GetProcessesByName("MusicMini").Length>0){MessageBox.Show("Önce açık Music Mini widget’ını kapat.");return;}
- string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","MusicMini");
- string exe=Path.Combine(dir,"MusicMini.exe");
+ if(Process.GetProcessesByName(previousName).Length>0||Process.GetProcessesByName("YouTubeMusicOverlay").Length>0){MessageBox.Show("Önce açık YouTube Music Overlay widget’ını kapat.");return;}
+ string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","YouTubeMusicOverlay");
+ string exe=Path.Combine(dir,"YouTubeMusicOverlay.exe");
  SafeInstall.Package(exe);
+ ImportAppearance(dir);
  dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
  foreach(var folder in new[]{Environment.SpecialFolder.Programs,Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolder.Startup}){
  bool boot=folder==Environment.SpecialFolder.Startup;
- if((boot&&!start.Checked)||(folder==Environment.SpecialFolder.DesktopDirectory&&!desktop.Checked))continue;
- string link=Path.Combine(Environment.GetFolderPath(folder),"YouTube Music Mini.lnk");
+ string previous=Path.Combine(Environment.GetFolderPath(folder),previousShortcut);
+ if((boot&&!start.Checked)||(folder==Environment.SpecialFolder.DesktopDirectory&&!desktop.Checked)){
+ if(OwnsLegacyLink(previous))File.Delete(previous);
+ continue;}
+ string link=Path.Combine(Environment.GetFolderPath(folder),"YouTube Music Overlay.lnk");
  dynamic l=shell.CreateShortcut(link);
  if(File.Exists(link)&&!String.Equals((string)l.TargetPath,exe,StringComparison.OrdinalIgnoreCase))continue;
- l.TargetPath=exe;l.Arguments=boot?"--background":"";l.WorkingDirectory=dir;l.IconLocation=exe+",0";l.Save();}
- MessageBox.Show("Music Mini kuruldu. Başlat menüsünden açabilirsin.");Close();
+ l.TargetPath=exe;l.Arguments=boot?"--background":"";l.WorkingDirectory=dir;l.IconLocation=exe+",0";l.Save();if(OwnsLegacyLink(previous))File.Delete(previous);}
+ MessageBox.Show("YouTube Music Overlay kuruldu. Başlat menüsünden açabilirsin.");Close();
  }catch(Exception ex){MessageBox.Show(ex.Message);}};
  skip.Click+=(o,e)=>setup();
  install.Click+=async (o,e)=>{
