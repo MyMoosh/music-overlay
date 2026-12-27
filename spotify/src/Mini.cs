@@ -437,7 +437,8 @@ partial class Mini:Form{
  int topTick;
  bool MenuOpen(){
  return (gearMenu!=null&&gearMenu.Visible)||(ContextMenuStrip!=null&&ContextMenuStrip.Visible)
- ||(guide!=null&&!guide.IsDisposed&&guide.Visible)||(diagnostics!=null&&!diagnostics.IsDisposed&&diagnostics.Visible);}
+ ||(guide!=null&&!guide.IsDisposed&&guide.Visible)||(diagnostics!=null&&!diagnostics.IsDisposed&&diagnostics.Visible)
+ ||(hotkeyDialog!=null&&!hotkeyDialog.IsDisposed&&hotkeyDialog.Visible);}
  void KeepOnTop(bool frameChanged=false){
  if(IsDisposed||!IsHandleCreated||!TopMost||!Visible||MenuOpen())return;
  SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,frameChanged?0x33:0x13);}
@@ -458,12 +459,15 @@ partial class Mini:Form{
  return true;}
  return false;}
  void BindKeys(){
- registered=RegisterHotKey(Handle,73,0x4001,75);
- gameItem.Text=registered?"Oyun kilidi     Alt+K":"Oyun kilidi (Alt+K kullanımda)";
+ if(registered){UnregisterHotKey(Handle,73);registered=false;}
+ registered=IsMouseHotkey(lockKey)||RegisterHotKey(Handle,73,0x4000|lockMods,lockKey);
+ string hk=HotkeyText(lockMods,lockKey);
+ gameItem.Text=registered?"Oyun kilidi     "+hk:"Oyun kilidi ("+hk+" kullanımda)";
  keyCheck.Tick-=CheckKeys;
  keyCheck.Tick+=CheckKeys;
  keyCheck.Enabled=true;
- held=Down(75)&&Down(18);}
+ short st=GetAsyncKeyState((int)lockKey);
+ held=st<0&&((lockMods&1)==0||Down(18))&&((lockMods&2)==0||Down(17))&&((lockMods&4)==0||Down(16));}
  protected override void OnHandleCreated(EventArgs e){
  base.OnHandleCreated(e);if(keysReady)BindKeys();}
  protected override void OnHandleDestroyed(EventArgs e){
@@ -473,11 +477,14 @@ partial class Mini:Form{
  var front=GetForegroundWindow();
  if(lastFront!=front){lastFront=front;KeepOnTop();}
  else if(++topTick>=15){topTick=0;if(TopMost&&Visible&&!MenuOpen()&&CoveredByOther())KeepOnTop();}
- if(!registered)return;
- bool k=Down(75);
- if(!k||!Down(18)){held=false;return;}
+ if(!registered||hotkeyDialog!=null)return;
+ bool alt=Down(18),ctrl=Down(17),shift=Down(16),win=Down(91)||Down(92);
+ bool wantAlt=(lockMods&1)!=0,wantCtrl=(lockMods&2)!=0,wantShift=(lockMods&4)!=0;
+ short state=GetAsyncKeyState((int)lockKey);
+ bool k=state<0||(IsMouseHotkey(lockKey)&&(state&1)!=0);
+ if(!k||alt!=wantAlt||ctrl!=wantCtrl||shift!=wantShift){held=false;return;}
  if(held)return;
- if(Down(17)||Down(91)||Down(92)){held=true;return;}
+ if(win){held=true;return;}
  held=true;PressLock(Environment.TickCount,false);}
  void PressLock(int stamp,bool native){
  if(havePress&&unchecked(stamp-lastPress)<130)return;
@@ -495,9 +502,10 @@ partial class Mini:Form{
  int Scaled(int n){return (int)Math.Round(n*zoom/100.0);}
  void LoadPrefs(){
  try{var v=File.ReadAllLines(prefs);int z=int.Parse(v[0]),f=int.Parse(v[1]),t=int.Parse(v[2]);
- if(Array.IndexOf(scales,z)>=0&&Array.IndexOf(fades,f)>=0&&t>=0&&t<themes.Length){zoom=z;fade=f;theme=t;}}catch{}}
+ if(Array.IndexOf(scales,z)>=0&&Array.IndexOf(fades,f)>=0&&t>=0&&t<themes.Length){zoom=z;fade=f;theme=t;}
+ uint m,k;if(v.Length>3&&ParseHotkey(v[3],out m,out k)){lockMods=m;lockKey=k;}}catch{}}
  void ApplyPrefs(){
- try{File.WriteAllLines(prefs,new[]{zoom.ToString(),fade.ToString(),theme.ToString()});}catch{MessageBox.Show("Görünüm ayarları kaydedilemedi.");}
+ try{File.WriteAllLines(prefs,new[]{zoom.ToString(),fade.ToString(),theme.ToString(),lockMods+","+lockKey});}catch{MessageBox.Show("Görünüm ayarları kaydedilemedi.");}
  Expand(expanded);}
  ToolStripMenuItem Choices(string caption,int[] values,Func<int> current,Action<int> apply){
  var group=new ToolStripMenuItem(caption);
@@ -573,7 +581,7 @@ partial class Mini:Form{
  }return bmp;}
  class Frost:ToolStripRenderer{
  public static string Glyph(string t){string icon=null;
- if(t=="Bağlantı tanılama")icon="\uE9D9";else if(t=="Kullanım kılavuzu")icon="\uE897";else if(t.StartsWith("Konumu"))icon="\uE718";else if(t.StartsWith("Oyun"))icon="\uE72E";
+ if(t=="Bağlantı tanılama")icon="\uE9D9";else if(t=="Kullanım kılavuzu")icon="\uE897";else if(t.StartsWith("Konumu"))icon="\uE718";else if(t.StartsWith("Oyun kilidi k"))icon="\uE765";else if(t.StartsWith("Oyun"))icon="\uE72E";
  else if(t=="Ayarlar")icon="\uE713";else if(t.StartsWith("Müzik penceresini"))icon="\uE8A7";
  else if(t.StartsWith("Görev"))icon="\uE73F";else if(t.StartsWith("Her zaman"))icon="\uE74A";
  else if(t==DismissText||t=="Widget'ı kapat")icon="\uE711";else if(t=="Boyut")icon="\uE8A3";
@@ -641,9 +649,10 @@ partial class Mini:Form{
  using(var fill=new LinearGradientBrush(new Rectangle(16,14,426,172),A(255,0x6440a1),A(255,0x30204f),63f))
  using(var rim=new Pen(A(130,0xd8baff))){g.FillPath(fill,path);g.DrawPath(rim,path);}
  };
- line("Oyun kilidi",32,24,218,40,large,Color.White);
- line("Alt + K",300,24,134,40,large,Color.White);
- line(registered?"Alt + K ile kilidi aç veya kapat.":"Alt + K kullanımda. Sağ tık menüsünden Oyun kilidi seçeneğini kullan.",32,66,394,40,bold,Color.White);
+ string hk=HotkeyText(lockMods,lockKey);
+ line("Oyun kilidi",32,24,200,40,large,Color.White);
+ line(hk,236,24,198,40,hk.Length>9?bold:large,Color.White);
+ line(registered?hk+" ile kilidi aç veya kapat.":hk+" kullanımda. Ayarlardan kısayolu değiştirebilir veya sağ tık menüsünü kullanabilirsin.",32,66,394,40,bold,Color.White);
  line("Kilitliyken tıklamalar oyuna geçer. Kilidi kaldırmak için aynı tuşlara tekrar bas veya Windows bildirim alanındaki widget simgesine tıkla.",32,106,394,70,normal,soft);
  line("Oynatma",22,198,105,40,bold,accent);
  line("Fareyi widget’ın üzerine getir. Şarkıyı değiştir, süreyi veya sesi ayarla.",130,198,310,40,normal,soft);
@@ -686,6 +695,7 @@ partial class Mini:Form{
  settings.DropDownItems.Add(Choices("Tema",new[]{0,1,2,3,4,5},()=>theme,v=>theme=v));
  settings.DropDownItems.Add(new ToolStripSeparator());
  settings.DropDownItems.Add("Varsayılan görünüme dön",null,(o,e)=>{zoom=100;fade=DefaultFade;theme=DefaultTheme;ApplyPrefs();});
+ settings.DropDownItems.Add("Oyun kilidi kısayolu…",null,(o,e)=>Post(ShowHotkeyPicker));
  settings.DropDownItems.Add(new ToolStripSeparator());
  settings.DropDownItems.Add("Bağlantı tanılama",null,(o,e)=>Post(ShowDiagnostics));
  settings.DropDownItems.Add("Kullanım kılavuzu",null,(o,e)=>Post(ShowGuide));
@@ -703,6 +713,7 @@ partial class Mini:Form{
  void ToggleGame(){
  if(diagnostics!=null&&!diagnostics.IsDisposed)diagnostics.Close();
  if(guide!=null&&!guide.IsDisposed)guide.Close();
+ if(hotkeyDialog!=null&&!hotkeyDialog.IsDisposed)hotkeyDialog.Close();
  game=!game;scrub=false;Capture=false;
  if(game&&panel!=IntPtr.Zero&&IsWindowVisible(panel))ClosePanel(true);
  Expand(false);

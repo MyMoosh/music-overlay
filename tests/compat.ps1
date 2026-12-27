@@ -66,6 +66,25 @@ foreach($spotify in @($false,$true)){
  Assert-MediaCheck ($vh.Invoke($null,@([Drawing.Point]::new(300,76)))) "$exe intentional volume maximum"
  Assert-MediaCheck (!$source.Contains('SendKeys.SendWait(')) "$exe avoids racy SendKeys"
  Assert-MediaCheck ($source.Contains('SendCtrlKey(') -and $source.Contains('IsPlayerMuted(')) "$exe guards search against muting"
+ Add-Type -AssemblyName System.Windows.Forms
+ $allowHk=$type.GetMethod("IsAllowedHotkey",$flags)
+ foreach($bad in @([Windows.Forms.Keys]::W,[Windows.Forms.Keys]::A,[Windows.Forms.Keys]::S,[Windows.Forms.Keys]::D,[Windows.Forms.Keys]::Space,[Windows.Forms.Keys]::Q,[Windows.Forms.Keys]::E,[Windows.Forms.Keys]::R,[Windows.Forms.Keys]::T,[Windows.Forms.Keys]::Tab,[Windows.Forms.Keys]::ShiftKey,[Windows.Forms.Keys]::D1,[Windows.Forms.Keys]::D2,[Windows.Forms.Keys]::D3,[Windows.Forms.Keys]::D4,[Windows.Forms.Keys]::D5,[Windows.Forms.Keys]::Return,[Windows.Forms.Keys]::Escape,[Windows.Forms.Keys]::LButton,[Windows.Forms.Keys]::RButton)){
+   Assert-MediaCheck (!$allowHk.Invoke($null,@([uint32]0,$bad))) "$exe blocks bare $bad"
+   Assert-MediaCheck (!$allowHk.Invoke($null,@([uint32]4,$bad))) "$exe blocks Shift+$bad"
+ }
+ foreach($ok in @(@([uint32]1,[Windows.Forms.Keys]::K),@([uint32]1,[Windows.Forms.Keys]::L),@([uint32]2,[Windows.Forms.Keys]::K),@([uint32]6,[Windows.Forms.Keys]::M),@([uint32]1,[Windows.Forms.Keys]::D1),@([uint32]0,[Windows.Forms.Keys]::NumPad1),@([uint32]0,[Windows.Forms.Keys]::NumPad5),@([uint32]0,[Windows.Forms.Keys]::F9),@([uint32]0,[Windows.Forms.Keys]::F13),@([uint32]0,[Windows.Forms.Keys]::F24),@([uint32]0,[Windows.Forms.Keys]::K),@([uint32]0,[Windows.Forms.Keys]::MButton),@([uint32]0,[Windows.Forms.Keys]::XButton1),@([uint32]0,[Windows.Forms.Keys]::XButton2),@([uint32]1,[Windows.Forms.Keys]::XButton1),@([uint32]2,[Windows.Forms.Keys]::XButton2),@([uint32]4,[Windows.Forms.Keys]::MButton))){
+   Assert-MediaCheck ($allowHk.Invoke($null,@($ok[0],$ok[1]))) "$exe allows hotkey mods=$($ok[0]) key=$($ok[1])"
+ }
+ $isMouse=$type.GetMethod("IsMouseHotkey",$flags)
+ Assert-MediaCheck ($isMouse.Invoke($null,@([uint32]4)) -and $isMouse.Invoke($null,@([uint32]5)) -and $isMouse.Invoke($null,@([uint32]6))) "$exe detects mouse hotkeys"
+ Assert-MediaCheck (!$isMouse.Invoke($null,@([uint32]75)) -and !$isMouse.Invoke($null,@([uint32]1))) "$exe distinguishes non-mouse hotkeys"
+ $hkText=$type.GetMethod("HotkeyText",$flags)
+ Assert-MediaCheck ($hkText.Invoke($null,@([uint32]1,[uint32]75)) -eq "Alt + K") "$exe formats Alt + K"
+ Assert-MediaCheck ($hkText.Invoke($null,@([uint32]0,[uint32]101)) -eq "Num 5") "$exe formats Num 5"
+ Assert-MediaCheck ($hkText.Invoke($null,@([uint32]0,[uint32]4)) -eq "Mouse Orta") "$exe formats Mouse Orta"
+ Assert-MediaCheck ($hkText.Invoke($null,@([uint32]0,[uint32]5)) -eq "Mouse 4") "$exe formats Mouse 4"
+ Assert-MediaCheck ($hkText.Invoke($null,@([uint32]0,[uint32]6)) -eq "Mouse 5") "$exe formats Mouse 5"
+ Assert-MediaCheck ($hkText.Invoke($null,@([uint32]1,[uint32]5)) -eq "Alt + Mouse 4") "$exe formats Alt + Mouse 4"
  $clamp=$type.GetMethod("ClampHome",$flags)
  foreach($area in [Drawing.Rectangle]::new(0,0,1920,1040),[Drawing.Rectangle]::new(-1920,0,1920,1040)){
    foreach($z in 75,100,130,150){

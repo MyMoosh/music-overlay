@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $csc = Join-Path $framework 'csc.exe'
 $metadata = Join-Path $env:WINDIR 'System32\WinMetadata'
@@ -15,7 +15,7 @@ foreach ($name in @('Windows.Media','Windows.Foundation','Windows.Storage')) {
 }
 $out = Join-Path $dest 'YouTubeMusicOverlay.exe'
 $refs += @("/r:$framework\WPF\PresentationCore.dll","/r:$framework\WPF\UIAutomationClient.dll","/r:$framework\WPF\UIAutomationTypes.dll","/r:$framework\WPF\WindowsBase.dll")
-& $csc /nologo /target:winexe /r:System.Xaml.dll /optimize+ "/win32icon:$PSScriptRoot\assets\YouTubeMusicOverlay.ico" "/out:$out" $refs (Join-Path $PSScriptRoot 'src\MediaCompat.cs') (Join-Path $PSScriptRoot 'src\Diagnostics.cs') (Join-Path $PSScriptRoot 'src\Ratings.cs') (Join-Path $PSScriptRoot 'src\Updates.cs') (Join-Path $PSScriptRoot 'src\Mini.cs') (Join-Path $PSScriptRoot 'src\Volume.cs') (Join-Path $PSScriptRoot 'src\MusicLaunch.cs')
+& $csc /nologo /target:winexe /r:System.Xaml.dll /optimize+ "/win32icon:$PSScriptRoot\assets\YouTubeMusicOverlay.ico" "/out:$out" $refs (Join-Path $PSScriptRoot 'src\MediaCompat.cs') (Join-Path $PSScriptRoot 'src\Diagnostics.cs') (Join-Path $PSScriptRoot 'src\Ratings.cs') (Join-Path $PSScriptRoot 'src\Hotkey.cs') (Join-Path $PSScriptRoot 'src\Updates.cs') (Join-Path $PSScriptRoot 'src\Mini.cs') (Join-Path $PSScriptRoot 'src\Volume.cs') (Join-Path $PSScriptRoot 'src\MusicLaunch.cs')
 if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)" }
 Get-Item -LiteralPath $out | Select-Object FullName,Length
 $digestFile = Join-Path $dest 'Mini.sha256'

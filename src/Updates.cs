@@ -7,7 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Security.Cryptography;
 using System.Windows.Forms;
-[assembly:System.Reflection.AssemblyVersion("1.5.2.0")]
+[assembly:System.Reflection.AssemblyVersion("1.5.3.0")]
 partial class Mini {
  const string ReleaseKey="<RSAKeyValue><Modulus>0vZMNQwzjkHO0EG6xeH6yZaD8Gd3mpiIOxC5c1XUbTnbYu3u3dOek7CkhWkAsdEj0cFxv5ycTRuMNlhRL2z9lggF9G5n1of7uZOWGvWv11bNGl9GgXqGnDn2Bbs5ouaeA5UHZ+OE8uiSCD63tIgjNE2zw98gYssEKr2ePD2VL4yr19unHt3nmqMYfiwx4C2Wam0RuUaw1GKUUsekPwpGSIYdMa8gz+M1zPrRWKkGS2PHW4iS/Bv6IpIBNMtGNsQjFIwuALUqT2qawKQ1OlpnvuB0xerQ7DdMG9h69xSwSfqkggRM4bk/mDEWZOJED6ppOUKQf7XVZN/nBPY49IxArma3bOx4u3pn4GmhegRgELBQzV/kI3D6xsp/YHL9iy7HxRUyxXJfCvGnDf0yBksz+wvkEFsYW+8U0ISLq5E+DVlYnfSuSIsE/k3y8ikf09sjfjU9qXCiOxk7ui0FYEceVWYSK3BwV5uJAhxjGQxm+1yOCF2EhX1UkbsPs4LtfqPF</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";
  const string Feed="https://github.com/MyMoosh/music-overlay/releases/latest/download/";

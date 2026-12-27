@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Threading.Tasks;
@@ -47,7 +47,7 @@ partial class Mini {
        f.Controls.Add(l);return l;};
     label(header,18,8,448,32);
     string[] names={"Uygulama","Windows medya erişimi","Medya oturumu","Şarkı bilgisi","Albüm kapağı",
-       SpotifyApp?"Spotify ses seviyesi":"YouTube ses seviyesi","Oynat / duraklat","Önceki / sonraki","Alt + K"};
+       SpotifyApp?"Spotify ses seviyesi":"YouTube ses seviyesi","Oynat / duraklat","Önceki / sonraki",HotkeyText(lockMods,lockKey)};
     var labels=new Label[names.Length];
     for(int i=0;i<names.Length;i++){
        int y=46+i*35;
