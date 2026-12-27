@@ -44,14 +44,14 @@ _Görseller widget’ın kendi çizim koduyla oluşturuldu. Şarkı bilgileri ve
 - **YouTube Music Mini** için `MusicMini-Setup.exe` dosyasını çalıştır. Kurucu gerekirse [YouTube Music](https://music.youtube.com/) yükleme penceresini Chrome’da açmayı dener. Yüklemeyi onayla. Pencere açılmazsa [kurulum videosuna](https://youtube.com/shorts/m8-C2w8IstU?si=iKUHVoSqv5-iPaTj) bak.
 - **Spotify Mini** için `SpotifyMini-Setup.exe` dosyasını çalıştır. Spotify eksikse kurucu [resmi indirme sayfasını](https://www.spotify.com/download/windows/) açar. Spotify’ı yükleyip oturum aç. Kurucu uygulamayı algıladığında devam eder.
 
-Başlat menüsünden widget’ı aç. Müzik penceresi öne gelmez. Oynatıcı son parçayı bildiriyorsa bilgileri widget’ta görürsün. Henüz parça seçilmediyse başlığa tıklayıp müzik uygulamasından bir şarkı seç. Kurulum dosyaları dijital olarak imzalanmadı. Windows uyarı gösterebilir. Sürümdeki `SHA256SUMS.txt` dosyası her iki kurucunun SHA-256 değerlerini içerir.
+Başlat menüsünden widget’ı aç. Widget ana ekranın ortasında açılır. Kısayola yeniden tıklarsan merkeze döner. Müzik penceresi öne gelmez. Oynatıcı son parçayı bildiriyorsa bilgileri widget’ta görürsün. Henüz parça seçilmediyse başlığa tıklayıp müzik uygulamasından bir şarkı seç. Kurulum dosyaları dijital olarak imzalanmadı. Windows uyarı gösterebilir. Sürümdeki `SHA256SUMS.txt` dosyası her iki kurucunun SHA-256 değerlerini içerir.
 
 ## Kontroller
 
 | Hareket | İşlev |
 | --- | --- |
 | Üzerine gel | Oynatma, şarkı süresi ve ses kontrollerini gösterir. |
-| Başlığı sürükle ve raptiyeye bas | Konumu değiştirir ve sabitler. |
+| Başlığı sürükle ve raptiyeye bas | Konumu bu oturum için değiştirir ve sabitler. |
 | Başlığa veya büyütece bas | Müzik penceresini öne getirir veya aramayı açar. |
 | Küçük penceredeki aşağı oka bas | Müzik penceresini gizler. |
 | Dişliye bas veya sağ tıkla | Altı tema, boyut ve saydamlık seçeneklerini gösterir. |
@@ -67,7 +67,7 @@ Her iki uygulamada da **Alt + K** oyun kilidini açar ve kapatır. Kısayol kull
 
 ## Güncelleme ve kaldırma
 
-Müzik penceresini sağ tık menüsünden görev çubuğuna geri getir ve widget’ı kapat. Güncellemek için ilgili kurucuyu yeniden çalıştır. Kaldırmak için aşağıdaki ilgili klasörü ve uygulamanın masaüstü, Başlat menüsü ve varsa `shell:startup` kısayollarını sil. Klasörü silmek görünüm ve konum ayarlarını da kaldırır.
+Müzik penceresini sağ tık menüsünden görev çubuğuna geri getir ve widget’ı kapat. Güncellemek için ilgili kurucuyu yeniden çalıştır. Kaldırmak için aşağıdaki ilgili klasörü ve uygulamanın masaüstü, Başlat menüsü ve varsa `shell:startup` kısayollarını sil. Klasörü silmek görünüm ayarlarını da kaldırır.
 
 | Widget | Kurulum klasörü | Kaynak | Derleme |
 | --- | --- | --- | --- |

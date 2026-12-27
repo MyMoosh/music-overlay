@@ -57,6 +57,17 @@ internal static class SafeInstall {
     }
 }
 class Setup:Form{
+ [System.Runtime.InteropServices.DllImport("shell32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+ static extern void SHChangeNotify(int change,uint flags,string path,IntPtr unused);
+ static string InstallIcon(string dir){
+ using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream("WidgetIcon"))
+ using(var sha=SHA256.Create()){
+ var digest=BitConverter.ToString(sha.ComputeHash(input)).Replace("-","");
+ var file=Path.Combine(dir,"SpotifyMini-"+digest.Substring(0,12)+".ico");
+ input.Position=0;
+ SafeInstall.Write(input,file,digest);
+ return file;
+ }}
  const string download="https://www.spotify.com/download/windows/";
  static bool Found(){return MusicLaunch.Find()!=null;}
  [STAThread]static void Main(string[] args){if(args.Length==1&&args[0]=="--check"){try{SafeInstall.Package(null);}catch{Environment.ExitCode=1;}return;}Application.EnableVisualStyles();Application.Run(new Setup());}
@@ -116,6 +127,7 @@ class Setup:Form{
  if(Process.GetProcessesByName("SpotifyMini").Length>0){MessageBox.Show("Önce açık Spotify Mini widget’ını kapat.");return;}
  string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","SpotifyMini");
  string exe=Path.Combine(dir,"SpotifyMini.exe");
+ string iconPath=InstallIcon(dir);
  SafeInstall.Package(exe);
  dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
  foreach(var folder in new[]{Environment.SpecialFolder.Programs,Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolder.Startup}){
@@ -124,7 +136,7 @@ class Setup:Form{
  string link=Path.Combine(Environment.GetFolderPath(folder),"Spotify Mini.lnk");
  dynamic l=shell.CreateShortcut(link);
  if(File.Exists(link)&&!String.Equals((string)l.TargetPath,exe,StringComparison.OrdinalIgnoreCase))continue;
- l.TargetPath=exe;l.Arguments=boot?"--background":"";l.WorkingDirectory=dir;l.IconLocation=exe+",0";l.Save();}
+ l.TargetPath=exe;l.Arguments=boot?"--background":"";l.WorkingDirectory=dir;l.IconLocation=iconPath+",0";l.Save();SHChangeNotify(0x2000,5,link,IntPtr.Zero);}
  MessageBox.Show("Spotify Mini kuruldu. Başlat menüsünden açabilirsin.");Close();
  }catch(Exception ex){MessageBox.Show(ex.Message);}};
  skip.Click+=(o,e)=>{if(!install.Enabled)stop.Cancel();setup();};

@@ -20,8 +20,10 @@ class Mini:Form{
  Image cover;
  int revision;
  Point drag;
- string pos=Path.Combine(Application.StartupPath,"overlay-position.txt");
+
+ [DllImport("user32.dll")]static extern bool SetProcessDPIAware();
  [STAThread] static void Main(string[] args){
+ SetProcessDPIAware();
  bool first, silent=Array.IndexOf(args,"--background")>=0;
  using(var signal=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,"Local\\MusicMini.OpenMusic.26"))
  using(var m=new System.Threading.Mutex(true,"Local\\MusicMini.Widget.1",out first)){
@@ -31,18 +33,14 @@ class Mini:Form{
  System.Threading.RegisteredWaitHandle listener=null;
  ui.Shown+=(o,e)=>{
  listener=System.Threading.ThreadPool.RegisterWaitForSingleObject(signal,(state,timedOut)=>ui.Post(ui.ShowWidget),null,-1,false);
- if(!silent)ui.ShowWidget();ui.LoadInitialTrack();};
+ if(!silent)ui.ShowWidget();ui.LoadInitialTrack();ui.ReadVolume();};
  try{Application.Run(ui);}finally{if(listener!=null)listener.Unregister(null);}
  }}}
  Mini(){
  SetStyle(ControlStyles.Selectable,false);
  Text="YouTube Music Mini";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;DoubleBuffered=true;StartPosition=FormStartPosition.Manual;
  BackColor=Color.FromArgb(27,26,33);TopMost=true;ClientSize=new Size(198,48);
- var b=Screen.PrimaryScreen.WorkingArea;Location=new Point(b.Left+12,b.Top+12);
- try{var a=File.ReadAllLines(pos);var p=new Point(int.Parse(a[0]),int.Parse(a[1]));if(Screen.FromPoint(p).WorkingArea.Contains(new Rectangle(p,Size)))Location=p;fixedPlace=a.Length>2&&a[2]=="1";}catch{}
-
-
- home=Location;LoadPrefs();FormClosing+=(o,e)=>ClosePanel(false);
+ LoadPrefs();home=CenterHome();Location=home;FormClosing+=(o,e)=>ClosePanel(false);
  clock.Tick+=(o,e)=>{if(!scrub){UpdateTime();RenderGlass();}};FormClosed+=(o,e)=>{clock.Dispose();DropLayer();if(cover!=null)cover.Dispose();};Expand(false);
  var menu=new ContextMenuStrip();menu.Items.Add("Mini pencereyi aç / gizle",null,(o,e)=>OpenMusic());
  var pin=new ToolStripMenuItem("Her zaman üstte"){CheckOnClick=true,Checked=true};pin.CheckedChanged+=(o,e)=>TopMost=pin.Checked;menu.Items.Add(pin);
@@ -99,8 +97,12 @@ class Mini:Form{
  playing=data.Invoked?!pause:data.Playing;duration=elapsed=0;canSeek=false;RenderGlass();}
  return !resume||data.Invoked||data.Playing;}
  bool controlling;
+ Point CenterHome(){
+ var b=Screen.PrimaryScreen.Bounds;
+ return new Point(b.Left+(b.Width-Scaled(198))/2,b.Top+(b.Height-Scaled(48))/2);}
  void ShowWidget(){
  if(IsDisposed||!IsHandleCreated)return;
+ home=CenterHome();Expand(false);
  if(!Visible)Show();
  // Raise the widget without activating the player or taking keyboard focus.
  SetWindowPos(Handle,TopMost?new IntPtr(-1):IntPtr.Zero,0,0,0,0,0x13);
@@ -154,7 +156,7 @@ class Mini:Form{
  }catch{}}
  void Info(S s,MediaPropertiesChangedEventArgs a){Post(RefreshSong);}
  void State(S s,PlaybackInfoChangedEventArgs a){Post(()=>{Playback();if(source.Length==0||source=="PLAYER")RefreshSong();});}
- void Playback(){if(session==null&&source.Length>0)return;try{playing=session!=null&&session.GetPlaybackInfo().PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;clock.Enabled=expanded&&playing;if(expanded&&!scrub)UpdateTime();RenderGlass();}catch{}}
+ void Playback(){if(session!=null)ReadVolume();if(session==null&&source.Length>0)return;try{playing=session!=null&&session.GetPlaybackInfo().PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;clock.Enabled=expanded&&playing;if(expanded&&!scrub)UpdateTime();RenderGlass();}catch{}}
  System.Threading.Tasks.TaskCompletionSource<S> waiting;
  async void HoldTrack(){
  if(waiting!=null)return;
@@ -410,7 +412,7 @@ class Mini:Form{
  try{await FitMusicContent(h);}catch{}
  if(panel!=h||IsDisposed)return;
  if(searchPending){await System.Threading.Tasks.Task.Run(()=>FocusMusicSearch(h));if(!IsDisposed&&panel==h){PositionButton();if(markedPanel==h&&GetForegroundWindow()==h)MarkMusic(h,true);}}
- }catch{artist="YouTube Music açılamadı";RenderGlass();}finally{busy=false;searchPending=false;}}
+ }catch{artist="YouTube Music açılamadı";RenderGlass();}finally{busy=false;searchPending=false;ReadVolume();}}
  [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
  [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
  [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int idx);
@@ -458,7 +460,7 @@ class Mini:Form{
  if(Array.IndexOf(scales,z)>=0&&Array.IndexOf(fades,f)>=0&&t>=0&&t<themes.Length){zoom=z;fade=f;theme=t;}}catch{}}
  void ApplyPrefs(){
  try{File.WriteAllLines(prefs,new[]{zoom.ToString(),fade.ToString(),theme.ToString()});}catch{MessageBox.Show("Görünüm ayarları kaydedilemedi.");}
- Expand(expanded);SaveHome();}
+ Expand(expanded);}
  ToolStripMenuItem Choices(string caption,int[] values,Func<int> current,Action<int> apply){
  var group=new ToolStripMenuItem(caption);
  foreach(int n in values){int value=n;var option=new ToolStripMenuItem(values==null?"":(caption=="Tema"?themes[n]:"%"+n));
@@ -667,8 +669,8 @@ class Mini:Form{
  rescue.Visible=game;gameItem.Checked=game;
  if(game&&!registered)rescue.ShowBalloonTip(3000,"Oyun kilidi","Kilidi açmak için bu simgeye tıkla.",ToolTipIcon.Info);
  RenderGlass();}
- void SaveHome(){try{File.WriteAllLines(pos,new[]{home.X.ToString(),home.Y.ToString(),fixedPlace?"1":"0"});}catch{}}
- void TogglePlace(){fixedPlace=!fixedPlace;fixItem.Checked=fixedPlace;SaveHome();RenderGlass();}
+
+ void TogglePlace(){fixedPlace=!fixedPlace;fixItem.Checked=fixedPlace;RenderGlass();}
  bool expanded,scrub,canSeek;
  readonly Timer clock=new Timer{Interval=1000};
  double elapsed,duration;
@@ -731,7 +733,7 @@ class Mini:Form{
  protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=Logical(e);if(game)return;if(scrub&&e.Button==MouseButtons.Left){PreviewTime(e.X);return;}if(e.Button==MouseButtons.Left&&drag.Y>=48&&drag.X>=226){SetLevel(e.X);return;}if(!fixedPlace&&e.Button==MouseButtons.Left&&drag.Y<48&&drag.X<182&&(moved||Math.Abs(Cursor.Position.X-start.X)>4||Math.Abs(Cursor.Position.Y-start.Y)>4)){moved=true;var area=Screen.FromPoint(Cursor.Position).WorkingArea;Location=new Point(Math.Max(area.Left,Math.Min(area.Right-Width,Left+Scaled(e.X-drag.X))),Math.Max(area.Top,Math.Min(area.Bottom-Height,Top+Scaled(e.Y-drag.Y))));home=Location;}}
  static bool CloseHit(Point p){return new Rectangle(279,10,30,30).Contains(p);}
  protected override async void OnMouseUp(MouseEventArgs e){
- base.OnMouseUp(e);bool inside=ClientRectangle.Contains(e.Location);e=Logical(e);if(game)return;if(moved){SaveHome();moved=false;if(!inside)Expand(false);return;}if(scrub&&e.Button==MouseButtons.Left){FinishTime(e.X);if(!inside)Expand(false);return;}if(!inside){Expand(false);return;}if(drag.Y>=48&&drag.X>=102)return;if(e.Button!=MouseButtons.Left)return;
+ base.OnMouseUp(e);bool inside=ClientRectangle.Contains(e.Location);e=Logical(e);if(game)return;if(moved){moved=false;if(!inside)Expand(false);return;}if(scrub&&e.Button==MouseButtons.Left){FinishTime(e.X);if(!inside)Expand(false);return;}if(!inside){Expand(false);return;}if(drag.Y>=48&&drag.X>=102)return;if(e.Button!=MouseButtons.Left)return;
  if(drag.Y<48&&drag.X>=182&&drag.X<214){ShowSettings();return;}
  if(drag.Y<48&&drag.X>=214&&drag.X<246){TogglePlace();return;}
 
@@ -753,9 +755,20 @@ class Mini:Form{
  if(queuedVolume<0&&!IsDisposed&&actual!=vol){vol=actual;RenderGlass();}
  if(queuedVolume>=0)await System.Threading.Tasks.Task.Delay(15);
  }
- }finally{adjusting=false;}}
+ }finally{adjusting=false;if(vol<0)ReadVolume();}}
  int volumeVersion;
- async void ReadVolume(){if(adjusting)return;int id=++volumeVersion;int level=await System.Threading.Tasks.Task.Run(()=>ChromeLevel.Access(-1));if(id==volumeVersion&&!IsDisposed&&level!=vol){vol=level;RenderGlass();}}
+ async void ReadVolume(){
+ if(adjusting||IsDisposed)return;
+ int id=++volumeVersion;
+ // Windows may publish a media session before its audio stream exists.
+ foreach(int delay in new[]{0,200,400,800,1400,2400,4000,6000}){
+ if(delay>0)await System.Threading.Tasks.Task.Delay(delay);
+ if(id!=volumeVersion||IsDisposed||adjusting)return;
+ int level=await System.Threading.Tasks.Task.Run(()=>ChromeLevel.Access(-1));
+ if(id!=volumeVersion||IsDisposed||adjusting)return;
+ if(level!=vol){vol=level;if(expanded)RenderGlass();}
+ if(level>=0)return;
+ }}
  void SetLevel(int x){
  int v=Math.Max(0,Math.Min(100,(int)Math.Round((x-233)/0.67)));
  if(vol!=v)SetVolume(v);}
