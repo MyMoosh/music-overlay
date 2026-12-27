@@ -5,11 +5,11 @@
 <p><strong>Mor kristal · %10 saydamlık</strong><br>İki widget da ilk kurulumda bu görünümle açılır. Kayıtlı ayarların güncellemede korunur.</p>
 <table>
 <tr>
-<td align="center" width="300"><img src="assets/YouTubeMusicOverlay.png" width="88" alt="YouTube Music Overlay"><br><strong>YouTube Music Overlay</strong><br>Chrome web uygulaması<br><br><a href="https://github.com/MyMoosh/youtubemusicfreewidget-/releases/latest/download/YouTubeMusicOverlay-Setup.exe"><b>YouTube Music Overlay indir (.exe)</b></a></td>
-<td align="center" width="300"><img src="spotify/assets/SpotifyOverlay.png" width="88" alt="Spotify Overlay"><br><strong>Spotify Overlay</strong><br>Spotify masaüstü uygulaması<br><br><a href="https://github.com/MyMoosh/youtubemusicfreewidget-/releases/latest/download/SpotifyOverlay-Setup.exe"><b>Spotify Overlay indir (.exe)</b></a></td>
+<td align="center" width="300"><img src="assets/YouTubeMusicOverlay.png" width="88" alt="YouTube Music Overlay"><br><strong>YouTube Music Overlay</strong><br>Chrome web uygulaması<br><br><a href="https://github.com/MyMoosh/music-overlay/releases/latest/download/YouTubeMusicOverlay-Setup.exe"><b>YouTube Music Overlay indir (.exe)</b></a></td>
+<td align="center" width="300"><img src="spotify/assets/SpotifyOverlay.png" width="88" alt="Spotify Overlay"><br><strong>Spotify Overlay</strong><br>Spotify masaüstü uygulaması<br><br><a href="https://github.com/MyMoosh/music-overlay/releases/latest/download/SpotifyOverlay-Setup.exe"><b>Spotify Overlay indir (.exe)</b></a></td>
 </tr>
 </table>
-<p><a href="https://github.com/MyMoosh/youtubemusicfreewidget-/releases/latest">Sürüm notları ve SHA-256 değerleri</a> · Windows 11 x64</p>
+<p><a href="https://github.com/MyMoosh/music-overlay/releases/latest">Sürüm notları ve SHA-256 değerleri</a> · Windows 11 x64</p>
 
 </div>
 
