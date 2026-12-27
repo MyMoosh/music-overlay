@@ -1,4 +1,4 @@
-﻿using System.Windows.Automation;
+using System.Windows.Automation;
 using System.Runtime.InteropServices;
 using System;
 using System.Drawing;
@@ -38,7 +38,7 @@ partial class Mini:Form{
  System.Threading.RegisteredWaitHandle listener=null;
  ui.Shown+=(o,e)=>{
  listener=System.Threading.ThreadPool.RegisterWaitForSingleObject(signal,(state,timedOut)=>ui.Post(ui.ShowWidget),null,-1,false);
- if(!silent)ui.ShowWidget();ui.LoadInitialTrack();ui.ScheduleUpdates();ui.Post(()=>UpdateReady(args));};
+ if(!silent){ui.ShowWidget();ui.Post(()=>ui.OpenMusic(true,false,true));}ui.LoadInitialTrack();ui.ScheduleUpdates();ui.Post(()=>UpdateReady(args));};
  try{Application.Run(ui);}finally{if(listener!=null)listener.Unregister(null);}
  }}}
  Mini(){
@@ -134,7 +134,7 @@ partial class Mini:Form{
  if(data==null||string.IsNullOrWhiteSpace(data.Title))return;
  source="SPOTIFY";
  if(cover!=null&&(title!=data.Title||artist!=data.Artist)){cover.Dispose();cover=null;}
- title=data.Title;artist=data.Artist;Text=title+" / "+artist;RenderGlass();
+ title=data.Title;artist=data.Artist;Text=title+" / "+artist;RatingChanged();RenderGlass();
  for(int attempt=0;attempt<4;attempt++){
  if(attempt>0){
  await System.Threading.Tasks.Task.Delay(attempt==1?350:attempt==2?750:1400);
@@ -207,14 +207,17 @@ partial class Mini:Form{
  if(down!=null){down.Dispose();down=null;}}
  void PositionButton(){
  if(down==null||down.IsDisposed)return;
+ if(ratingBusy){if(down.Visible)down.Hide();return;}
  if(panel==IntPtr.Zero||!IsWindowVisible(panel)||IsIconic(panel)||Locate()!=panel){down.Hide();return;}
  BoundsData rect;
  if(!GetWindowRect(panel,out rect)){down.Hide();return;}
  Point pt=new Point(rect.r,rect.t);
  pt.X-=5;
  down.Bounds=new Rectangle(pt.X-49,pt.Y,49,35);
+ bool top=(GetWindowLong(panel,-20)&8)!=0;
+ if(down.TopMost!=top)down.TopMost=top;
  if(!down.Visible)down.Show(new MusicOwner(panel));
- SetWindowPos(down.Handle,new IntPtr(-1),pt.X-49,pt.Y,49,35,16);}
+ SetWindowPos(down.Handle,top?new IntPtr(-1):new IntPtr(-2),pt.X-49,pt.Y,49,35,16);}
  void InstallButton(){
  RemoveButton();
  down=new DownButton();
@@ -321,7 +324,24 @@ partial class Mini:Form{
  return 0;});
  if(result==2)return;
  if(result==1)invoked=true;
- if(step==5&&!invoked&&!IsDisposed&&panel==h&&GetForegroundWindow()==h&&Control.ModifierKeys==Keys.None){SendKeys.SendWait("^l");invoked=true;}
+ if(step==5&&!invoked&&!IsDisposed&&panel==h&&GetForegroundWindow()==h&&Control.ModifierKeys==Keys.None){if(await SendCtrlKey(h,0x4C))invoked=true;}
+ }}
+ [DllImport("user32.dll")]static extern void keybd_event(byte vk,byte scan,uint flags,UIntPtr extra);
+ [DllImport("user32.dll")]static extern uint MapVirtualKey(uint code,uint mapType);
+ async System.Threading.Tasks.Task<bool> SendCtrlKey(IntPtr h,byte vk){
+ if(IsDisposed||panel!=h||game||!IsWindowVisible(h)||IsIconic(h)||GetForegroundWindow()!=h||Control.ModifierKeys!=Keys.None)return false;
+ byte ctrlScan=(byte)MapVirtualKey(0x11,0),keyScan=(byte)MapVirtualKey(vk,0);
+ keybd_event(0x11,ctrlScan,0,UIntPtr.Zero);
+ try{
+ await System.Threading.Tasks.Task.Delay(45);
+ if(IsDisposed||panel!=h||GetForegroundWindow()!=h)return false;
+ keybd_event(vk,keyScan,0,UIntPtr.Zero);
+ await System.Threading.Tasks.Task.Delay(25);
+ keybd_event(vk,keyScan,2,UIntPtr.Zero);
+ await System.Threading.Tasks.Task.Delay(45);
+ return true;
+ }finally{
+ keybd_event(0x11,ctrlScan,2,UIntPtr.Zero);
  }}
  [DllImport("user32.dll")]static extern uint GetDpiForWindow(IntPtr hwnd);
  [DllImport("user32.dll")]static extern bool IsZoomed(IntPtr hwnd);
@@ -341,8 +361,7 @@ partial class Mini:Form{
  }
  if(compactWindow==h)return;
  for(int step=0;step<5;step++){
- if(IsDisposed||panel!=h||game||GetForegroundWindow()!=h||!IsWindowVisible(h)||IsIconic(h)||Control.ModifierKeys!=Keys.None)return;
- SendKeys.SendWait(step==0?"^0":"^-");
+ if(!await SendCtrlKey(h,step==0?(byte)0x30:(byte)0xBD))return;
  await System.Threading.Tasks.Task.Delay(100);
  }
  if(IsDisposed||panel!=h||game||GetForegroundWindow()!=h||!IsWindowVisible(h)||IsIconic(h))return;
@@ -350,12 +369,12 @@ partial class Mini:Form{
  compactWindow=h;
  }
  bool searchPending;
- async void OpenMusic(bool showOnly=false,bool search=false){
+ async void OpenMusic(bool showOnly=false,bool search=false,bool behind=false){
  if(search)searchPending=true;
  if(busy)return;busy=true;
  var prior=GetForegroundWindow();
  var background=prior==panel?gameBehind:prior;
- bool fromGame=FullscreenBehind(background);
+ bool fromGame=!behind&&FullscreenBehind(background);
  try{
  var h=Locate();
  if(h==IntPtr.Zero){
@@ -366,29 +385,43 @@ partial class Mini:Form{
  if(h==IntPtr.Zero||IsDisposed)return;
  if(!showOnly&&!searchPending&&prior==h&&panel==h&&IsWindowVisible(h)&&!IsIconic(h)){ClosePanel(true);return;}
  if(panel!=h){saved.length=Marshal.SizeOf(typeof(Placement));if(!GetWindowPlacement(h,ref saved))return;panel=h;GetWindowThreadProcessId(h,out panelPid);}
+ bool wasMuted=await System.Threading.Tasks.Task.Run(()=>IsPlayerMuted(h));
+ int mixerBefore=await System.Threading.Tasks.Task.Run(()=>SpotifyLevel.Access(-1));
  var b=Screen.FromControl(this).WorkingArea;
  double factor=Math.Max(96u,GetDpiForWindow(h))/96.0;
  var target=FitPanel(b,Bounds,(int)Math.Ceiling(560*factor),Math.Max(530,(int)Math.Ceiling(424*factor)));
 
  if(!fromGame||markedPanel!=h)ResetMusicMark();
  if(fromGame){gameBehind=background;if(MarkMusic(h,true))markedPanel=h;}
- ShowWindow(h,9);
+ ShowWindow(h,behind?4:9);
  await CompactSpotify(h,target);
  if(IsDisposed||panel!=h||game||IsIconic(h)||!IsWindowVisible(h))return;
  InstallButton();
- if(searchPending)SetForegroundWindow(h);
- await System.Threading.Tasks.Task.Delay(180);
- if(IsDisposed||panel!=h||game||!IsWindowVisible(h)||IsIconic(h))return;
- if(GetForegroundWindow()==prior||GetForegroundWindow()==h){
- SetWindowPos(h,new IntPtr(-1),0,0,0,0,19);
- if(GetForegroundWindow()==prior)SetForegroundWindow(h);
- PositionButton();}
- if(TopMost)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,19);
- if(fromGame&&MarkMusic(h,true))markedPanel=h;
+ if(behind){
+  SetWindowPos(h,new IntPtr(-2),target.X,target.Y,target.Width,target.Height,0x0400|0x0010|0x0040);
+  if(TopMost)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x13);
+  PositionButton();
+ }else{
+  if(searchPending)SetForegroundWindow(h);
+  await System.Threading.Tasks.Task.Delay(180);
+  if(IsDisposed||panel!=h||game||!IsWindowVisible(h)||IsIconic(h))return;
+  if(GetForegroundWindow()==prior||GetForegroundWindow()==h){
+  SetWindowPos(h,new IntPtr(-1),0,0,0,0,19);
+  if(GetForegroundWindow()==prior)SetForegroundWindow(h);
+  PositionButton();}
+  if(TopMost)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,19);
+  if(fromGame&&MarkMusic(h,true))markedPanel=h;
+ }
 
  if(panel!=h||IsDisposed)return;
- if(searchPending){await FocusMusicSearch(h);if(!IsDisposed&&panel==h){PositionButton();if(markedPanel==h&&GetForegroundWindow()==h)MarkMusic(h,true);}}
- }catch{artist="Spotify açılamadı";RenderGlass();}finally{busy=false;searchPending=false;}}
+ if(searchPending){await FocusMusicSearch(h);if(!IsDisposed&&panel==h){if(TopMost)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x13);PositionButton();if(markedPanel==h&&GetForegroundWindow()==h)MarkMusic(h,true);}}
+ if(!wasMuted&&!IsDisposed&&panel==h){
+  await System.Threading.Tasks.Task.Run(()=>{
+   if(IsPlayerMuted(h))UnmutePlayer(h);
+   if(mixerBefore>0&&SpotifyLevel.Access(-1)==0)SpotifyLevel.Access(mixerBefore);
+  });
+ }
+ }catch{artist="Spotify açılamadı";RenderGlass();}finally{busy=false;searchPending=false;if(expanded&&!IsDisposed)ReadVolume();}}
  [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
  [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
  [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int idx);
@@ -686,7 +719,7 @@ partial class Mini:Form{
  Location=open?new Point(Math.Min(home.X,bounds.Right-Width),Math.Min(home.Y,bounds.Bottom-Height)):home;
  clock.Enabled=open&&playing;if(open)UpdateTime();else{scrub=false;DropLayer();}
  RenderGlass();}
- protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);if(game)return;Expand(true);ReadVolume();}
+ protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);if(game)return;Expand(true);ReadVolume();ReadRating(0);}
  protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);if(!Capture&&(gearMenu==null||!gearMenu.Visible))Expand(false);}
  readonly System.Collections.Generic.Queue<int> skips=new System.Collections.Generic.Queue<int>();
  bool sending;
@@ -712,18 +745,52 @@ partial class Mini:Form{
  }catch{if(!IsDisposed)SelectMusic();}
  }
  }finally{sending=false;}}
- protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);e=Logical(e);if(game)return;drag=e.Location;start=Cursor.Position;moved=false;if(e.Button==MouseButtons.Left&&drag.Y>=48){if(drag.X<36){Skip(-1);return;}if(drag.X>70&&drag.X<102){Skip(1);return;}if(drag.X>=226)SetLevel(e.X);else if(drag.X>=102&&canSeek){scrubSession=session;scrubRevision=revision;scrub=true;PreviewTime(e.X);}}}
- protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=Logical(e);if(game)return;if(scrub&&e.Button==MouseButtons.Left){PreviewTime(e.X);return;}if(e.Button==MouseButtons.Left&&drag.Y>=48&&drag.X>=226){SetLevel(e.X);return;}if(!fixedPlace&&e.Button==MouseButtons.Left&&drag.Y<48&&drag.X<182&&(moved||Math.Abs(Cursor.Position.X-start.X)>4||Math.Abs(Cursor.Position.Y-start.Y)>4)){moved=true;var area=Screen.FromPoint(Cursor.Position).WorkingArea;Location=new Point(Math.Max(area.Left,Math.Min(area.Right-Width,Left+Scaled(e.X-drag.X))),Math.Max(area.Top,Math.Min(area.Bottom-Height,Top+Scaled(e.Y-drag.Y))));home=Location;}}
+ protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);e=Logical(e);if(game)return;drag=e.Location;pressedSong=title;pressedArtist=artist;start=Cursor.Position;moved=false;if(e.Button==MouseButtons.Left&&drag.Y>=48){if(drag.X<36){Skip(-1);return;}if(drag.X>70&&drag.X<102){Skip(1);return;}if(VolumeHit(drag))SetLevel(e.X);else if(drag.X>=226)return;else if(drag.X>=102&&canSeek){scrubSession=session;scrubRevision=revision;scrub=true;PreviewTime(e.X);}}}
+ protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=Logical(e);if(game)return;if(scrub&&e.Button==MouseButtons.Left){PreviewTime(e.X);return;}if(e.Button==MouseButtons.Left&&Capture&&VolumeHit(drag)){SetLevel(e.X);return;}if(!fixedPlace&&e.Button==MouseButtons.Left&&drag.Y<48&&drag.X<(SpotifyApp?177:151)&&(moved||Math.Abs(Cursor.Position.X-start.X)>4||Math.Abs(Cursor.Position.Y-start.Y)>4)){moved=true;var area=Screen.FromPoint(Cursor.Position).WorkingArea;Location=new Point(Math.Max(area.Left,Math.Min(area.Right-Width,Left+Scaled(e.X-drag.X))),Math.Max(area.Top,Math.Min(area.Bottom-Height,Top+Scaled(e.Y-drag.Y))));home=Location;}}
  static bool CloseHit(Point p){return new Rectangle(279,10,30,30).Contains(p);}
  protected override async void OnMouseUp(MouseEventArgs e){
  base.OnMouseUp(e);bool inside=ClientRectangle.Contains(e.Location);e=Logical(e);if(game)return;if(moved){moved=false;if(!inside)Expand(false);return;}if(scrub&&e.Button==MouseButtons.Left){FinishTime(e.X);if(!inside)Expand(false);return;}if(!inside){Expand(false);return;}if(drag.Y>=48&&drag.X>=102)return;if(e.Button!=MouseButtons.Left)return;
- if(drag.Y<48&&drag.X>=182&&drag.X<214){ShowSettings();return;}
- if(drag.Y<48&&drag.X>=214&&drag.X<246){TogglePlace();return;}
+ if(drag.Y<48&&drag.X>=(SpotifyApp?177:151)&&drag.X<203){
+ int action=RatingAt(drag,SpotifyApp);
+ if(action!=0&&action==RatingAt(e.Location,SpotifyApp)&&pressedSong==title&&pressedArtist==artist)ReadRating(action);
+ return;}
+ if(drag.Y<48&&drag.X>=203&&drag.X<229){ShowSettings();return;}
+ if(drag.Y<48&&drag.X>=229&&drag.X<255){TogglePlace();return;}
 
  if(drag.Y<48&&drag.X>=278){if(expanded&&CloseHit(drag)&&CloseHit(e.Location))Close();return;}
- if(drag.Y<48){OpenMusic(drag.X>=246,drag.X>=246);return;}
+ if(drag.Y<48){OpenMusic(drag.X>=255,drag.X>=255);return;}
  if(drag.X<36||drag.X>70||e.Y<48||e.X<36||e.X>70)return;
  await ControlTrack();}
+ const string UnmuteLabels="Unmute|Sesi a\u00e7|Sesi A\u00e7|Sessizden \u00e7\u0131kar|Ton einschalten|Activar sonido|R\u00e9activer le son|Riattiva audio|Ativar som";
+ static AutomationElement FindUnmuteButton(AutomationElement root){
+ var buttons=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+ foreach(AutomationElement b in buttons){
+  string name=b.Current.Name??"";
+  if(Named(UnmuteLabels,name))return b;
+ }
+ return null;}
+ static bool IsPlayerMuted(IntPtr h){
+ if(h==IntPtr.Zero)return false;
+ try{
+  uint pid;GetWindowThreadProcessId(h,out pid);
+  using(var p=Process.GetProcessById((int)pid))if(!String.Equals(p.ProcessName,"Spotify",StringComparison.OrdinalIgnoreCase))return false;
+  return FindUnmuteButton(AutomationElement.FromHandle(h))!=null;
+ }catch{}
+ return false;}
+ static bool UnmutePlayer(IntPtr h){
+ if(h==IntPtr.Zero)return false;
+ try{
+  uint pid;GetWindowThreadProcessId(h,out pid);
+  using(var p=Process.GetProcessById((int)pid))if(!String.Equals(p.ProcessName,"Spotify",StringComparison.OrdinalIgnoreCase))return false;
+  var btn=FindUnmuteButton(AutomationElement.FromHandle(h));
+  object invoke;
+  if(btn!=null&&btn.Current.IsEnabled&&btn.TryGetCurrentPattern(InvokePattern.Pattern,out invoke)){
+   ((InvokePattern)invoke).Invoke();
+   System.Threading.Thread.Sleep(80);
+   return true;
+  }
+ }catch{}
+ return false;}
  int vol=-1;
   int queuedVolume=-1;
  bool adjusting;
@@ -734,18 +801,23 @@ partial class Mini:Form{
  try{
  while(queuedVolume>=0&&!IsDisposed){
  int next=queuedVolume;queuedVolume=-1;
- int actual=await System.Threading.Tasks.Task.Run(()=>SpotifyLevel.Access(next));
+ var h=Locate();
+ int actual=await System.Threading.Tasks.Task.Run(()=>{
+  if(next>0&&h!=IntPtr.Zero&&IsPlayerMuted(h))UnmutePlayer(h);
+  return SpotifyLevel.Access(next);
+ });
  if(queuedVolume<0&&!IsDisposed&&actual!=vol){vol=actual;RenderGlass();}
  if(queuedVolume>=0)await System.Threading.Tasks.Task.Delay(15);
  }
  }finally{adjusting=false;}}
  int volumeVersion;
- async void ReadVolume(){if(adjusting)return;int id=++volumeVersion;int level=await System.Threading.Tasks.Task.Run(()=>SpotifyLevel.Access(-1));if(id==volumeVersion&&!IsDisposed&&level!=vol){vol=level;RenderGlass();}}
+ async void ReadVolume(){if(adjusting||busy)return;int id=++volumeVersion;var h=Locate();int level=await System.Threading.Tasks.Task.Run(()=>{int m=SpotifyLevel.Access(-1);if(h!=IntPtr.Zero&&IsPlayerMuted(h))return 0;return m;});if(id==volumeVersion&&!IsDisposed&&level!=vol){vol=level;RenderGlass();}}
+ static bool VolumeHit(Point p){return p.X>=232&&p.X<=305&&p.Y>=67&&p.Y<=85;}
  void SetLevel(int x){
  int v=Math.Max(0,Math.Min(100,(int)Math.Round((x-233)/0.67)));
  if(vol!=v)SetVolume(v);}
  protected override void OnMouseWheel(MouseEventArgs e){
- if(e.Y>=Scaled(48)&&e.X>=Scaled(226)&&vol>=0){SetVolume(Math.Max(0,Math.Min(100,vol+Math.Sign(e.Delta)*3)));}else base.OnMouseWheel(e);}
+ if(expanded&&!game&&VolumeHit(Logical(e).Location)&&vol>=0){SetVolume(Math.Max(0,Math.Min(100,vol+Math.Sign(e.Delta)*3)));}else base.OnMouseWheel(e);}
  protected override CreateParams CreateParams{get{var cp=base.CreateParams;cp.ExStyle|=0x80000|WS_EX_NOACTIVATE;return cp;}}
  [DllImport("user32.dll",SetLastError=true)]static extern bool UpdateLayeredWindow(IntPtr h,IntPtr dest,ref Point loc,ref Size size,IntPtr src,ref Point origin,int key,ref int blend,int flags);
  [DllImport("gdi32.dll")]static extern IntPtr CreateCompatibleDC(IntPtr h);
@@ -822,11 +894,11 @@ partial class Mini:Form{
  using(var grad=new LinearGradientBrush(new Rectangle(x,y,36,36),A(255,0x62efaa),A(255,0x098555),65f))g.FillPath(grad,tile);
  g.FillPolygon(Brushes.White,new[]{new Point(x+14,y+10),new Point(x+14,y+26),new Point(x+26,y+18)});}}
  using(var p=new Pen(A(120,0xffffff),.8f))g.DrawPath(p,tile);}
- LabelGlass(g,title,expanded?50:48,expanded?6:5,expanded?131:(game?118:141),14,true,255);
- LabelGlass(g,artist,expanded?50:48,expanded?23:22,expanded?131:(game?118:141),12,false,216);
+ LabelGlass(g,title,expanded?50:48,expanded?6:5,expanded?(SpotifyApp?124:98):(game?118:141),14,true,255);
+ LabelGlass(g,artist,expanded?50:48,expanded?23:22,expanded?(SpotifyApp?124:98):(game?118:141),12,false,216);
  if(expanded){
  var header=g.Save();
- g.TranslateTransform(198,25);g.ScaleTransform(32f/38,32f/38);g.TranslateTransform(-213,-25);
+ g.TranslateTransform(216,25);g.ScaleTransform(26f/38,26f/38);g.TranslateTransform(-213,-25);
  Lens(g,197,9,32,32,16,38);
  using(var cog=new Pen(Color.White,1.6f)){
  cog.LineJoin=LineJoin.Round;
@@ -858,6 +930,7 @@ partial class Mini:Form{
  g.TranslateTransform(0,-3);CacheLayer(big);}
  }
  if(expanded){
+ PaintRatings(g);
  LabelGlass(g,duration>0?Stamp(elapsed)+" / "+Stamp(duration):"— / —",108,48,112,11,true,235);
  LabelGlass(g,vol<0?"—":"%"+vol,253,48,52,11,true,235);
  using(var stroke=new Pen(A(220,0xffffff),1.3f)){

@@ -1,4 +1,4 @@
-﻿using System.Windows.Automation;
+using System.Windows.Automation;
 using System.Runtime.InteropServices;
 using System;
 using System.Drawing;
@@ -38,7 +38,7 @@ partial class Mini:Form{
  System.Threading.RegisteredWaitHandle listener=null;
  ui.Shown+=(o,e)=>{
  listener=System.Threading.ThreadPool.RegisterWaitForSingleObject(signal,(state,timedOut)=>ui.Post(ui.ShowWidget),null,-1,false);
- if(!silent)ui.ShowWidget();ui.LoadInitialTrack();ui.ScheduleUpdates();ui.Post(()=>UpdateReady(args));};
+ if(!silent){ui.ShowWidget();ui.Post(()=>ui.OpenMusic(true,false,true));}ui.LoadInitialTrack();ui.ScheduleUpdates();ui.Post(()=>UpdateReady(args));};
  try{Application.Run(ui);}finally{if(listener!=null)listener.Unregister(null);}
  }}}
  Mini(){
@@ -67,49 +67,78 @@ partial class Mini:Form{
  sealed class BarTrack {
  public string Title,Artist;
  public bool Playing,Invoked;
+ public double Position,Length;
  }
  static bool IsPlayLabel(string name){
  return Array.IndexOf(new[]{"Play","Oynat","Çal","Wiedergabe","Abspielen","Reproducir","Lire","Lecture","Riproduci","Reproduzir"},name)>=0;}
  static bool IsPauseLabel(string name){
  return Array.IndexOf(new[]{"Pause","Duraklat","Pausar","Pausa","Metti in pausa"},name)>=0;}
- int trackTicks,missingTicks;
+ int trackTicks,missingTicks,coverChecks;
  bool checkingTrack;
+ static bool IsMissing(int failures){return failures>=3;}
+ void MissingTrack(int version){
+ if(IsDisposed||version!=revision||waiting!=null)return;
+ if(!IsMissing(++missingTicks))return;
+ missingTicks=0;
+ if(source.Length>0){
+ ++revision;
+ if(cover!=null){cover.Dispose();cover=null;}
+ title="YouTube Music";artist="Bağlantı bekleniyor";source="";Text="YouTube Music Overlay";
+ playing=false;clock.Stop();duration=elapsed=0;canSeek=false;RenderGlass();}
+ if(manager!=null)SelectMusic();
+ }
  async void CheckTrack(){
  if(checkingTrack||IsDisposed||waiting!=null||sending||controlling||barBusy)return;
+ if(expanded&&!adjusting&&!busy&&!ratingBusy)RefreshPlayerVolume(false);
  checkingTrack=true;
+ int version=revision;
  try{
  var target=session;
  if(target==null){
- if(Locate()!=IntPtr.Zero){missingTicks=0;RefreshBarOnHover();}
- else if(source=="PLAYER"&&++missingTicks>=2){missingTicks=0;HoldTrack();}
+ if(manager!=null&&Locate()!=IntPtr.Zero){
+ foreach(var candidate in manager.GetSessions()){
+ if(MatchesApp(candidate.SourceAppUserModelId,false)){SelectMusic();return;}
+ }}
+ if(!await ReadPausedBar(false))MissingTrack(version);
  return;
  }
- int version=revision;
  var data=await RunOp(target.TryGetMediaPropertiesAsync());
  if(IsDisposed||target!=session||version!=revision)return;
  if(data==null||String.IsNullOrWhiteSpace(data.Title)){
- await ReadPausedBar(false,false,true);
- }else if(NeedsRefresh(source,title,artist,data.Title,data.Artist)){
- RefreshSong();Playback();
+ if(!await ReadPausedBar(false,false,true))MissingTrack(version);
+ return;
  }
- }catch(Exception ex){if(!IsDisposed){LogMedia("track-check",ex);SelectMusic();}}
+ missingTicks=0;
+ if(NeedsRefresh(source,title,artist,data.Title,data.Artist)){
+ RefreshSong();Playback();
+ }else{
+ var state=target.GetPlaybackInfo().PlaybackStatus;
+ if(playing!=(state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing))Playback();
+ if(cover==null&&data.Thumbnail!=null&&++coverChecks>=3){coverChecks=0;await TryCover(data,version);}
+ }
+ }catch(Exception ex){if(!IsDisposed){LogMedia("track-check",ex);MissingTrack(version);}}
  finally{checkingTrack=false;}
  }
  static bool NeedsRefresh(string origin,string oldTitle,string oldArtist,string newTitle,string newArtist){
  return origin=="PLAYER"||oldTitle!=newTitle||oldArtist!=newArtist;}
+ static bool PlayerScope(string css){
+ var words=" "+(css??"")+" ";
+ return words.Contains(" ytmusic-player-bar ")||words.Contains(" ytmusic-player-controls ");}
  static bool TitleClass(string css){
  var words=" "+(css??"")+" ";
- return words.Contains(" title ")&&words.Contains(" ytmusic-player-bar ");}
+ return words.Contains(" title ")&&PlayerScope(css);}
  static AutomationElement PlayerTitle(AutomationElement root){
- var label=root.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ClassNameProperty,"title style-scope ytmusic-player-bar"));
- if(label!=null)return label;
+ var label=root.FindFirst(TreeScope.Descendants,new OrCondition(
+ new PropertyCondition(AutomationElement.ClassNameProperty,"title style-scope ytmusic-player-bar"),
+ new PropertyCondition(AutomationElement.ClassNameProperty,"title style-scope ytmusic-player-controls")));
+ if(label!=null&&!String.IsNullOrWhiteSpace(label.Current.Name))return label;
  var cache=new CacheRequest();
  cache.Add(AutomationElement.ClassNameProperty);
  using(cache.Activate()){
  var text=new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Text),
  new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Hyperlink));
  foreach(AutomationElement item in root.FindAll(TreeScope.Descendants,text))
- if(TitleClass(item.Cached.ClassName))return item;
+ if(TitleClass(item.Cached.ClassName)&&!String.IsNullOrWhiteSpace(item.Current.Name))return item;
  }
  return null;}
  static BarTrack ReadPlayer(IntPtr h,bool resume,bool pause){
@@ -118,17 +147,29 @@ partial class Mini:Form{
  using(var app=Process.GetProcessById((int)pid))
  if(!String.Equals(app.ProcessName,"chrome",StringComparison.OrdinalIgnoreCase))return null;
  var root=AutomationElement.FromHandle(h);
- var label=PlayerTitle(root);
- if(label==null||String.IsNullOrWhiteSpace(label.Current.Name))return null;
- var track=new BarTrack{Title=label.Current.Name,Artist=""};
+ var label=resume?null:PlayerTitle(root);
+ if(!resume&&label==null)return null;
+ var track=new BarTrack{Title=label==null?"":label.Current.Name,Artist=""};
+ if(label!=null)try{
  var sibling=TreeWalker.ControlViewWalker.GetNextSibling(label);
- if(sibling!=null&&sibling.Current.ControlType==ControlType.Text)
+ if(sibling!=null&&(sibling.Current.ControlType==ControlType.Text||(sibling.Current.ClassName??"").Contains("byline ")))
  track.Artist=(sibling.Current.Name??"").Split(new[]{" • "," · "},StringSplitOptions.None)[0].Trim();
+ }catch{}
+ if(!resume)try{
+ var progress=root.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.AutomationIdProperty,"progress-bar"));
+ object pattern;
+ if(progress!=null&&(progress.Current.ClassName??"").Contains("ytmusic-player-")&&progress.TryGetCurrentPattern(RangeValuePattern.Pattern,out pattern)){
+ var range=((RangeValuePattern)pattern).Current;
+ if(range.Maximum>0&&range.Maximum<=86400&&range.Value>=0&&range.Value<=range.Maximum){
+ track.Position=range.Value;track.Length=range.Maximum;}
+ }
+ }catch{}
  var group=root.FindFirst(TreeScope.Descendants,new OrCondition(
  new PropertyCondition(AutomationElement.AutomationIdProperty,"play-pause-button-mweb"),
  new PropertyCondition(AutomationElement.AutomationIdProperty,"play-pause-button"),
- new PropertyCondition(AutomationElement.ClassNameProperty,"play-pause-button style-scope ytmusic-player-bar")));
- if(group==null)return track;
+ new PropertyCondition(AutomationElement.ClassNameProperty,"play-pause-button style-scope ytmusic-player-bar"),
+ new PropertyCondition(AutomationElement.ClassNameProperty,"play-pause-button style-scope ytmusic-player-controls")));
+ if(group==null||(resume&&!PlayerScope(group.Current.ClassName)))return track;
  var button=group.Current.ControlType==ControlType.Button?group:group.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
  if(button==null)return track;
  string name=button.Current.Name;
@@ -143,15 +184,24 @@ partial class Mini:Form{
  var h=Locate();if(h==IntPtr.Zero)return false;
  var data=await System.Threading.Tasks.Task.Run(()=>ReadPlayer(h,resume,pause));
  if(data==null||IsDisposed)return false;
+ if(resume){
+ if(data.Invoked){playing=!pause;RenderGlass();await System.Threading.Tasks.Task.Delay(350);
+ if(!IsDisposed&&session==null)await ReadPausedBar(false);}
+ return data.Invoked||data.Playing;}
+ if(String.IsNullOrWhiteSpace(data.Title))return false;
  if((session==null||(emptySession&&original==session))&&before==revision&&Locate()==h){
  missingTicks=0;
- if(!resume&&source=="PLAYER"&&title==data.Title&&artist==data.Artist&&playing==data.Playing)return true;
+ if(source=="PLAYER"&&title==data.Title&&artist==data.Artist&&playing==data.Playing){
+ if(data.Length>0){duration=data.Length;elapsed=data.Position;if(expanded)RenderGlass();}
+ if(cover==null&&++coverChecks>=4){coverChecks=0;await MatchingCover(before);}
+ return true;}
  int barRevision=++revision;
+ missingTicks=coverChecks=0;
  if(cover!=null&&(title!=data.Title||artist!=data.Artist)){cover.Dispose();cover=null;}
- title=data.Title;artist=data.Artist;source="PLAYER";Text=title+" / "+artist;
- playing=data.Invoked?!pause:data.Playing;duration=elapsed=0;canSeek=false;RenderGlass();
+ title=data.Title;artist=data.Artist;source="PLAYER";Text=title+" / "+artist;RatingChanged();
+ playing=data.Playing;duration=data.Length;elapsed=data.Position;canSeek=false;RenderGlass();
  if(cover==null)FindBarCover(barRevision);}
- return !resume||data.Invoked||data.Playing;}
+ return true;}
  bool controlling;
  Point CenterHome(){
  var b=Screen.PrimaryScreen.Bounds;
@@ -190,7 +240,7 @@ partial class Mini:Form{
  if(ok){if(!IsDisposed)Playback();return;}
  }catch{}
  }
- if(session==null&&await ReadPausedBar(true,pause))return;
+ if((target==null||session==target)&&await ReadPausedBar(true,pause))return;
  if(pause)return;
  if(attempt==0&&Locate()==IntPtr.Zero&&!busy)OpenMusic(true);
  await System.Threading.Tasks.Task.Delay(300);
@@ -225,8 +275,9 @@ partial class Mini:Form{
  try{var data=await ReadMetadata(i);if(i!=revision||IsDisposed)return;
  if(data==null||string.IsNullOrWhiteSpace(data.Title))return;
  source=session.SourceAppUserModelId.ToLowerInvariant().Contains("cinhimb")?"YOUTUBE MUSIC":"CHROME";
+ missingTicks=coverChecks=0;
  if(cover!=null&&(title!=data.Title||artist!=data.Artist)){cover.Dispose();cover=null;}
- title=data.Title;artist=data.Artist;Text=title+" / "+artist;RenderGlass();
+ title=data.Title;artist=data.Artist;Text=title+" / "+artist;RatingChanged();RenderGlass();
  for(int attempt=0;attempt<5;attempt++){
  if(attempt>0){
  await System.Threading.Tasks.Task.Delay(CoverDelay(attempt));
@@ -335,6 +386,7 @@ partial class Mini:Form{
  }
  void PositionButton(){
  if(down==null||down.IsDisposed)return;
+ if(ratingBusy){if(down.Visible)down.Hide();return;}
  IntPtr h=buttonWindow;
  uint pid;
  if(h==IntPtr.Zero||GetWindowThreadProcessId(h,out pid)==0||pid!=buttonPid){RemoveButton();return;}
@@ -472,28 +524,49 @@ partial class Mini:Form{
  if(result==1)invoked=true;
 
  }}
+ [DllImport("user32.dll")]static extern void keybd_event(byte vk,byte scan,uint flags,UIntPtr extra);
+ [DllImport("user32.dll")]static extern uint MapVirtualKey(uint code,uint mapType);
+ async System.Threading.Tasks.Task<bool> SendCtrlKey(IntPtr h,byte vk){
+ if(IsDisposed||panel!=h||game||!IsWindowVisible(h)||IsIconic(h)||GetForegroundWindow()!=h||Control.ModifierKeys!=Keys.None)return false;
+ byte ctrlScan=(byte)MapVirtualKey(0x11,0),keyScan=(byte)MapVirtualKey(vk,0);
+ keybd_event(0x11,ctrlScan,0,UIntPtr.Zero);
+ try{
+ await System.Threading.Tasks.Task.Delay(45);
+ if(IsDisposed||panel!=h||GetForegroundWindow()!=h)return false;
+ keybd_event(vk,keyScan,0,UIntPtr.Zero);
+ await System.Threading.Tasks.Task.Delay(25);
+ keybd_event(vk,keyScan,2,UIntPtr.Zero);
+ await System.Threading.Tasks.Task.Delay(45);
+ return true;
+ }finally{
+ keybd_event(0x11,ctrlScan,2,UIntPtr.Zero);
+ }}
  IntPtr fittedWindow;
  async System.Threading.Tasks.Task FitMusicContent(IntPtr h){
  if(fittedWindow==h)return;
  for(int n=0;n<20;n++){
  await System.Threading.Tasks.Task.Delay(100);
  if(IsDisposed||panel!=h||!IsWindowVisible(h)||GetForegroundWindow()!=h)return;
- bool ready=await System.Threading.Tasks.Task.Run(()=>{
- try{return AutomationElement.FromHandle(h).FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Document))!=null;}catch{return false;}});
- if(!ready)continue;
- foreach(string key in new[]{"^0","^-","^-","^-","^-"}){
- if(IsDisposed||panel!=h||!IsWindowVisible(h)||GetForegroundWindow()!=h)return;
- if((Control.ModifierKeys&(Keys.Alt|Keys.Shift|Keys.Control))!=Keys.None)return;
- System.Windows.Forms.SendKeys.SendWait(key);
- await System.Threading.Tasks.Task.Delay(90);}
- fittedWindow=h;return;}}
+ int size=await System.Threading.Tasks.Task.Run(()=>{
+ try{
+ var root=AutomationElement.FromHandle(h);
+ var compact=root.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ClassNameProperty,"expand-button style-scope ytmusic-player-bar"));
+ if(compact==null)return root.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ClassNameProperty,"middle-controls-buttons style-scope ytmusic-player-bar"))!=null?0:-1;
+ var rect=compact.Current.BoundingRectangle;
+ return rect.IsEmpty?-1:(int)Math.Round(rect.Width*96/Math.Max(96u,GetDpiForWindow(h)));
+ }catch{return -1;}});
+ if(size<0)continue;
+ if(size<=29||n>=4){fittedWindow=h;return;}
+ if(!await SendCtrlKey(h,0x6D))return;
+ await System.Threading.Tasks.Task.Delay(140);
+ }}
  bool searchPending;
- async void OpenMusic(bool showOnly=false,bool search=false){
+ async void OpenMusic(bool showOnly=false,bool search=false,bool behind=false){
  if(search)searchPending=true;
  if(busy)return;busy=true;
  var prior=GetForegroundWindow();
  var background=prior==panel?gameBehind:prior;
- bool fromGame=FullscreenBehind(background);
+ bool fromGame=!behind&&FullscreenBehind(background);
  try{
  var h=Locate();
  if(h==IntPtr.Zero){
@@ -504,18 +577,41 @@ partial class Mini:Form{
  if(h==IntPtr.Zero||IsDisposed)return;
  if(!showOnly&&!searchPending&&panel==h&&IsWindowVisible(h)&&!IsIconic(h)){ClosePanel(true);return;}
  if(panel!=h){saved.length=Marshal.SizeOf(typeof(Placement));if(!GetWindowPlacement(h,ref saved))return;panel=h;GetWindowThreadProcessId(h,out panelPid);}
+ bool wasMuted=await System.Threading.Tasks.Task.Run(()=>IsPlayerMuted(h));
+ int mixerBefore=await System.Threading.Tasks.Task.Run(()=>ChromeLevel.Access(-1));
  var b=Screen.FromControl(this).WorkingArea;
  var target=FitPanel(b,Bounds,518,530);
  int x=target.X,y=target.Y,w=target.Width,height=target.Height;
  if(!fromGame||markedPanel!=h)ResetMusicMark();
  if(fromGame){gameBehind=background;if(MarkMusic(h,true))markedPanel=h;}
- ShowWindow(h,9);SetWindowPos(h,new IntPtr(-1),x,y,w,height,64);SetForegroundWindow(h);InstallButton();
- if(searchPending)SetForegroundWindow(h);
- if(fromGame&&MarkMusic(h,true))markedPanel=h;
- try{await FitMusicContent(h);}catch{}
- if(panel!=h||IsDisposed)return;
- if(searchPending){await FocusMusicSearch(h);if(!IsDisposed&&panel==h){PositionButton();if(markedPanel==h&&GetForegroundWindow()==h)MarkMusic(h,true);}}
- }catch{artist="YouTube Music açılamadı";RenderGlass();}finally{busy=false;searchPending=false;}}
+ if(behind){
+  ShowWindow(h,4);
+  SetWindowPos(h,new IntPtr(-2),x,y,w,height,0x0010|0x0040);
+  if(fittedWindow!=h){SetForegroundWindow(h);}
+  InstallButton();
+  try{await FitMusicContent(h);}catch{}
+  if(panel!=h||IsDisposed)return;
+  SetWindowPos(h,new IntPtr(-2),x,y,w,height,0x0010|0x0040);
+  if(TopMost)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x13);
+  PositionButton();
+ }else{
+  ShowWindow(h,9);SetWindowPos(h,new IntPtr(-1),x,y,w,height,64);SetForegroundWindow(h);InstallButton();
+  if(searchPending)SetForegroundWindow(h);
+  if(fromGame&&MarkMusic(h,true))markedPanel=h;
+  try{await FitMusicContent(h);}catch{}
+  if(panel!=h||IsDisposed)return;
+  if(TopMost)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x13);
+  PositionButton();
+ }
+ if(expanded){ReadRating(0);}
+ if(searchPending){await FocusMusicSearch(h);if(!IsDisposed&&panel==h){if(TopMost)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x13);PositionButton();if(markedPanel==h&&GetForegroundWindow()==h)MarkMusic(h,true);}}
+ if(!wasMuted&&!IsDisposed&&panel==h){
+  await System.Threading.Tasks.Task.Run(()=>{
+   if(IsPlayerMuted(h))UnmutePlayer(h);
+   if(mixerBefore>0&&ChromeLevel.Access(-1)==0)ChromeLevel.Access(mixerBefore);
+  });
+ }
+ }catch{artist="YouTube Music açılamadı";RenderGlass();}finally{busy=false;searchPending=false;if(expanded&&!IsDisposed)ReadVolume();}}
  [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
  [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
  [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int idx);
@@ -681,7 +777,7 @@ partial class Mini:Form{
  var g=e.Graphics;var r=e.ArrowRectangle;int x=r.Left+r.Width/2-2,y=r.Top+r.Height/2;g.SmoothingMode=SmoothingMode.AntiAlias;
  using(var p=new Pen(A(220,0xe3efff),1.6f)){p.LineJoin=LineJoin.Round;g.DrawLines(p,new[]{new Point(x-2,y-4),new Point(x+2,y),new Point(x-2,y+4)});}}
  }
- static int ReadDiagnosticVolume(){return ChromeLevel.Access(-1);}
+ int ReadDiagnosticVolume(){return ReadEffectiveVolume(Locate(),false);}
  System.Threading.Tasks.Task TryFallbackTrack(){return ReadPausedBar(false);}
  Form guide;
  void ShowGuide(){
@@ -783,7 +879,7 @@ partial class Mini:Form{
  double elapsed,duration;
  S scrubSession;
  int scrubRevision;
- void UpdateTime(){if(waiting!=null)return;
+ void UpdateTime(){if(waiting!=null||(session==null&&source=="PLAYER"))return;
  duration=elapsed=0;canSeek=false;
  try{if(session==null)return;
  var t=session.GetTimelineProperties();var info=session.GetPlaybackInfo();
@@ -810,7 +906,7 @@ partial class Mini:Form{
  Location=open?new Point(Math.Min(home.X,bounds.Right-Width),Math.Min(home.Y,bounds.Bottom-Height)):home;
  clock.Enabled=open&&playing;if(open)UpdateTime();else{scrub=false;DropLayer();}
  RenderGlass();}
- protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);if(game)return;Expand(true);ReadVolume();RefreshBarOnHover();}
+ protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);if(game)return;Expand(true);ReadVolume();ReadRating(0);RefreshBarOnHover();}
  bool barBusy;
  async void RefreshBarOnHover(){
  if(barBusy||session!=null||waiting!=null||sending||controlling)return;
@@ -827,7 +923,7 @@ partial class Mini:Form{
  static bool SkipButton(string id,string css,string name,int direction){
  string key=direction<0?"previous-button":"next-button";
  if(String.Equals(id,key,StringComparison.Ordinal)||(" "+css+" ").Contains(" "+key+" "))return true;
- if(!(" "+css+" ").Contains(" ytmusic-player-bar "))return false;
+ if(!PlayerScope(css))return false;
  foreach(string label in direction<0?new[]{"Previous","Previous song","Önceki","Önceki şarkı","Zurück","Anterior","Précédent","Precedente"}:new[]{"Next","Next song","Sonraki","Sonraki şarkı","Weiter","Siguiente","Suivant","Successivo","Próxima"}){
  if(String.Equals(name,label,StringComparison.OrdinalIgnoreCase))return true;}
  return false;}
@@ -837,12 +933,16 @@ partial class Mini:Form{
  using(var app=Process.GetProcessById((int)pid))
  if(!String.Equals(app.ProcessName,"chrome",StringComparison.OrdinalIgnoreCase))return false;
  var root=AutomationElement.FromHandle(h);
- var label=PlayerTitle(root);
- if(label==null)return false;
  var buttons=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
  foreach(AutomationElement button in buttons){
  var props=button.Current;
- if(!SkipButton(props.AutomationId,props.ClassName,props.Name,direction))continue;
+ if(!PlayerScope(props.ClassName)||!SkipButton(props.AutomationId,props.ClassName,props.Name,direction)){
+ if(!(" "+props.ClassName+" ").Contains(" yt-icon-button "))continue;
+ var parent=TreeWalker.ControlViewWalker.GetParent(button);
+ if(parent==null)continue;
+ var css=parent.Current.ClassName??"";
+ if(!PlayerScope(css)||!SkipButton("",css,"",direction))continue;
+ }
  object action;
  if(!props.IsEnabled||!button.TryGetCurrentPattern(InvokePattern.Pattern,out action))return false;
  ((InvokePattern)action).Invoke();return true;}
@@ -870,18 +970,137 @@ partial class Mini:Form{
  }catch{if(!IsDisposed)SelectMusic();}
  }
  }finally{sending=false;}}
- protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);e=Logical(e);if(game)return;drag=e.Location;start=Cursor.Position;moved=false;if(e.Button==MouseButtons.Left&&drag.Y>=48){if(drag.X<36){Skip(-1);return;}if(drag.X>70&&drag.X<102){Skip(1);return;}if(drag.X>=226)SetLevel(e.X);else if(drag.X>=102&&canSeek){scrubSession=session;scrubRevision=revision;scrub=true;PreviewTime(e.X);}}}
- protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=Logical(e);if(game)return;if(scrub&&e.Button==MouseButtons.Left){PreviewTime(e.X);return;}if(e.Button==MouseButtons.Left&&drag.Y>=48&&drag.X>=226){SetLevel(e.X);return;}if(!fixedPlace&&e.Button==MouseButtons.Left&&drag.Y<48&&drag.X<182&&(moved||Math.Abs(Cursor.Position.X-start.X)>4||Math.Abs(Cursor.Position.Y-start.Y)>4)){moved=true;var area=Screen.FromPoint(Cursor.Position).WorkingArea;Location=new Point(Math.Max(area.Left,Math.Min(area.Right-Width,Left+Scaled(e.X-drag.X))),Math.Max(area.Top,Math.Min(area.Bottom-Height,Top+Scaled(e.Y-drag.Y))));home=Location;}}
+ protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);e=Logical(e);if(game)return;drag=e.Location;pressedSong=title;pressedArtist=artist;start=Cursor.Position;moved=false;if(e.Button==MouseButtons.Left&&drag.Y>=48){if(drag.X<36){Skip(-1);return;}if(drag.X>70&&drag.X<102){Skip(1);return;}if(VolumeHit(drag))SetLevel(e.X);else if(drag.X>=226)return;else if(drag.X>=102&&canSeek){scrubSession=session;scrubRevision=revision;scrub=true;PreviewTime(e.X);}}}
+ protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=Logical(e);if(game)return;if(scrub&&e.Button==MouseButtons.Left){PreviewTime(e.X);return;}if(e.Button==MouseButtons.Left&&Capture&&VolumeHit(drag)){SetLevel(e.X);return;}if(!fixedPlace&&e.Button==MouseButtons.Left&&drag.Y<48&&drag.X<(SpotifyApp?177:151)&&(moved||Math.Abs(Cursor.Position.X-start.X)>4||Math.Abs(Cursor.Position.Y-start.Y)>4)){moved=true;var area=Screen.FromPoint(Cursor.Position).WorkingArea;Location=new Point(Math.Max(area.Left,Math.Min(area.Right-Width,Left+Scaled(e.X-drag.X))),Math.Max(area.Top,Math.Min(area.Bottom-Height,Top+Scaled(e.Y-drag.Y))));home=Location;}}
  static bool CloseHit(Point p){return new Rectangle(279,10,30,30).Contains(p);}
  protected override async void OnMouseUp(MouseEventArgs e){
  base.OnMouseUp(e);bool inside=ClientRectangle.Contains(e.Location);e=Logical(e);if(game)return;if(moved){moved=false;if(!inside)Expand(false);return;}if(scrub&&e.Button==MouseButtons.Left){FinishTime(e.X);if(!inside)Expand(false);return;}if(!inside){Expand(false);return;}if(drag.Y>=48&&drag.X>=102)return;if(e.Button!=MouseButtons.Left)return;
- if(drag.Y<48&&drag.X>=182&&drag.X<214){ShowSettings();return;}
- if(drag.Y<48&&drag.X>=214&&drag.X<246){TogglePlace();return;}
+ if(drag.Y<48&&drag.X>=(SpotifyApp?177:151)&&drag.X<203){
+ int action=RatingAt(drag,SpotifyApp);
+ if(action!=0&&action==RatingAt(e.Location,SpotifyApp)&&pressedSong==title&&pressedArtist==artist)ReadRating(action);
+ return;}
+ if(drag.Y<48&&drag.X>=203&&drag.X<229){ShowSettings();return;}
+ if(drag.Y<48&&drag.X>=229&&drag.X<255){TogglePlace();return;}
 
  if(drag.Y<48&&drag.X>=278){if(expanded&&CloseHit(drag)&&CloseHit(e.Location))Close();return;}
- if(drag.Y<48){OpenMusic(drag.X>=246,drag.X>=246);return;}
+ if(drag.Y<48){OpenMusic(drag.X>=255,drag.X>=255);return;}
  if(drag.X<36||drag.X>70||e.Y<48||e.X<36||e.X>70)return;
  await ControlTrack();}
+ const string UnmuteLabels="Sesi aç|Sesi Aç|Unmute|Ton einschalten|Activar sonido|Réactiver le son|Riattiva audio|Ativar som";
+ static AutomationElement FindUnmuteButton(AutomationElement root){
+ var buttons=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+ foreach(AutomationElement b in buttons){
+  string name=b.Current.Name??"";
+  if(Named(UnmuteLabels,name))return b;
+ }
+ return null;}
+ static bool IsPlayerMuted(IntPtr h){
+ if(h==IntPtr.Zero)return false;
+ try{
+  uint pid;GetWindowThreadProcessId(h,out pid);
+  using(var p=Process.GetProcessById((int)pid))if(p.ProcessName!="chrome")return false;
+  var root=AutomationElement.FromHandle(h);
+  if(FindUnmuteButton(root)!=null)return true;
+  var filter=new OrCondition(new PropertyCondition(AutomationElement.AutomationIdProperty,"volume-slider"),
+   new PropertyCondition(AutomationElement.ClassNameProperty,"expand-volume-slider style-scope ytmusic-player-bar"));
+  var slider=root.FindFirst(TreeScope.Descendants,filter);
+  object r;
+  if(slider!=null&&PlayerScope(slider.Current.ClassName)&&slider.TryGetCurrentPattern(RangeValuePattern.Pattern,out r)){
+   var range=(RangeValuePattern)r;
+   if(range.Current.Minimum==0&&range.Current.Maximum==100&&Math.Round(range.Current.Value)<=0)return true;
+  }
+ }catch{}
+ return false;}
+ static bool UnmutePlayer(IntPtr h){
+ if(h==IntPtr.Zero)return false;
+ lock(playerAudioLock){
+  Action close=null;
+  try{
+   uint pid;GetWindowThreadProcessId(h,out pid);
+   using(var p=Process.GetProcessById((int)pid))if(p.ProcessName!="chrome")return false;
+   var root=AutomationElement.FromHandle(h);
+   var btn=FindUnmuteButton(root);
+   if(btn==null){
+    var group=root.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ClassNameProperty,"expand-button style-scope ytmusic-player-bar"));
+    if(group!=null){
+     var b=group.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+     object pattern;
+     if(b!=null){
+      if(b.TryGetCurrentPattern(TogglePattern.Pattern,out pattern)){
+       var toggle=(TogglePattern)pattern;
+       if(toggle.Current.ToggleState==ToggleState.Off){toggle.Toggle();close=()=>{if(toggle.Current.ToggleState==ToggleState.On)toggle.Toggle();};}
+      }else if(b.TryGetCurrentPattern(ExpandCollapsePattern.Pattern,out pattern)){
+       var ec=(ExpandCollapsePattern)pattern;
+       if(ec.Current.ExpandCollapseState==ExpandCollapseState.Collapsed){ec.Expand();close=()=>ec.Collapse();}
+      }
+      for(int i=0;i<6&&btn==null;i++){System.Threading.Thread.Sleep(50);btn=FindUnmuteButton(root);}
+     }
+    }
+   }
+   object invoke;
+   if(btn!=null&&btn.Current.IsEnabled&&btn.TryGetCurrentPattern(InvokePattern.Pattern,out invoke)){
+    ((InvokePattern)invoke).Invoke();
+    System.Threading.Thread.Sleep(80);
+    return true;
+   }
+  }catch(Exception ex){LogMedia("player-unmute",ex);}
+  finally{if(close!=null)try{close();}catch{}}
+  return false;
+ }}
+ static int ReadEffectiveVolume(IntPtr h,bool reveal){
+ int mixer=ChromeLevel.Access(-1);
+ if(h!=IntPtr.Zero){
+  if(IsPlayerMuted(h))return 0;
+  if(mixer<0){
+   int pv=PlayerVolume(h,-1,reveal);
+   if(pv>=0)return pv;
+  }
+ }
+ return mixer;}
+ static int WriteEffectiveVolume(IntPtr h,int value){
+ if(value>0&&h!=IntPtr.Zero&&IsPlayerMuted(h))UnmutePlayer(h);
+ int mixer=ChromeLevel.Access(value);
+ if(mixer>=0)return mixer;
+ return h!=IntPtr.Zero?PlayerVolume(h,value,true):-1;}
+ static readonly object playerAudioLock=new object();
+ static int PlayerVolume(IntPtr h,int value,bool reveal){
+ if(h==IntPtr.Zero)return -1;
+ lock(playerAudioLock){
+ Action close=null;
+ try{
+ uint pid;GetWindowThreadProcessId(h,out pid);
+ using(var p=Process.GetProcessById((int)pid))if(p.ProcessName!="chrome")return -1;
+ var root=AutomationElement.FromHandle(h);
+ var filter=new OrCondition(new PropertyCondition(AutomationElement.AutomationIdProperty,"volume-slider"),
+ new PropertyCondition(AutomationElement.ClassNameProperty,"expand-volume-slider style-scope ytmusic-player-bar"));
+ var slider=root.FindFirst(TreeScope.Descendants,filter);
+ if(slider==null&&reveal){
+ var group=root.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ClassNameProperty,"expand-button style-scope ytmusic-player-bar"));
+ if(group==null)return -1;
+ var b=group.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+ object pattern;
+ if(b==null)return -1;
+ if(b.TryGetCurrentPattern(TogglePattern.Pattern,out pattern)){
+ var toggle=(TogglePattern)pattern;
+ if(toggle.Current.ToggleState==ToggleState.Off){toggle.Toggle();close=()=>{if(toggle.Current.ToggleState==ToggleState.On)toggle.Toggle();};}
+ }else if(b.TryGetCurrentPattern(ExpandCollapsePattern.Pattern,out pattern)){
+ var ec=(ExpandCollapsePattern)pattern;
+ if(ec.Current.ExpandCollapseState==ExpandCollapseState.Collapsed){ec.Expand();close=()=>ec.Collapse();}
+ }
+ for(int i=0;i<8&&slider==null;i++){System.Threading.Thread.Sleep(50);slider=root.FindFirst(TreeScope.Descendants,filter);}
+ }
+ object r;
+ if(slider==null||!PlayerScope(slider.Current.ClassName)||!slider.TryGetCurrentPattern(RangeValuePattern.Pattern,out r))return -1;
+ var range=(RangeValuePattern)r;
+ if(range.Current.Minimum!=0||range.Current.Maximum!=100)return -1;
+ if(value>=0&&value<=100&&!range.Current.IsReadOnly){
+ range.SetValue(value);System.Threading.Thread.Sleep(90);}
+ return (int)Math.Round(range.Current.Value);
+ }catch(Exception ex){LogMedia("player-volume",ex);return -1;}
+ finally{if(close!=null)try{close();}catch{}}
+ }}
+
+
  int vol=-1;
   int queuedVolume=-1;
  bool adjusting;
@@ -892,18 +1111,22 @@ partial class Mini:Form{
  try{
  while(queuedVolume>=0&&!IsDisposed){
  int next=queuedVolume;queuedVolume=-1;
- int actual=await System.Threading.Tasks.Task.Run(()=>ChromeLevel.Access(next));
+ int actual=await System.Threading.Tasks.Task.Run(()=>WriteEffectiveVolume(Locate(),next));
  if(queuedVolume<0&&!IsDisposed&&actual!=vol){vol=actual;RenderGlass();}
  if(queuedVolume>=0)await System.Threading.Tasks.Task.Delay(15);
  }
  }finally{adjusting=false;}}
  int volumeVersion;
- async void ReadVolume(){if(adjusting)return;int id=++volumeVersion;int level=await System.Threading.Tasks.Task.Run(()=>ChromeLevel.Access(-1));if(id==volumeVersion&&!IsDisposed&&level!=vol){vol=level;RenderGlass();}}
+ void ReadVolume(){RefreshPlayerVolume(false);}
+ async void RefreshPlayerVolume(bool reveal){if(adjusting||busy)return;int id=++volumeVersion;var h=Locate();
+ int level=await System.Threading.Tasks.Task.Run(()=>ReadEffectiveVolume(h,reveal));
+ if(id==volumeVersion&&!IsDisposed&&level!=vol&&(level>=0||reveal)){vol=level;RenderGlass();}}
+ static bool VolumeHit(Point p){return p.X>=232&&p.X<=305&&p.Y>=67&&p.Y<=85;}
  void SetLevel(int x){
  int v=Math.Max(0,Math.Min(100,(int)Math.Round((x-233)/0.67)));
  if(vol!=v)SetVolume(v);}
  protected override void OnMouseWheel(MouseEventArgs e){
- if(e.Y>=Scaled(48)&&e.X>=Scaled(226)&&vol>=0){SetVolume(Math.Max(0,Math.Min(100,vol+Math.Sign(e.Delta)*3)));}else base.OnMouseWheel(e);}
+ if(expanded&&!game&&VolumeHit(Logical(e).Location)&&vol>=0){SetVolume(Math.Max(0,Math.Min(100,vol+Math.Sign(e.Delta)*3)));}else base.OnMouseWheel(e);}
  protected override CreateParams CreateParams{get{var cp=base.CreateParams;cp.ExStyle|=0x80000|WS_EX_NOACTIVATE;return cp;}}
  [DllImport("user32.dll",SetLastError=true)]static extern bool UpdateLayeredWindow(IntPtr h,IntPtr dest,ref Point loc,ref Size size,IntPtr src,ref Point origin,int key,ref int blend,int flags);
  [DllImport("gdi32.dll")]static extern IntPtr CreateCompatibleDC(IntPtr h);
@@ -980,11 +1203,11 @@ partial class Mini:Form{
  using(var grad=new LinearGradientBrush(new Rectangle(x,y,36,36),A(255,0xff8fa7),A(255,0xe32461),65f))g.FillPath(grad,tile);
  g.FillPolygon(Brushes.White,new[]{new Point(x+14,y+10),new Point(x+14,y+26),new Point(x+26,y+18)});}}
  using(var p=new Pen(A(120,0xffffff),.8f))g.DrawPath(p,tile);}
- LabelGlass(g,title,expanded?50:48,expanded?6:5,expanded?131:(game?118:141),14,true,255);
- LabelGlass(g,artist,expanded?50:48,expanded?23:22,expanded?131:(game?118:141),12,false,216);
+ LabelGlass(g,title,expanded?50:48,expanded?6:5,expanded?(SpotifyApp?124:98):(game?118:141),14,true,255);
+ LabelGlass(g,artist,expanded?50:48,expanded?23:22,expanded?(SpotifyApp?124:98):(game?118:141),12,false,216);
  if(expanded){
  var header=g.Save();
- g.TranslateTransform(198,25);g.ScaleTransform(32f/38,32f/38);g.TranslateTransform(-213,-25);
+ g.TranslateTransform(216,25);g.ScaleTransform(26f/38,26f/38);g.TranslateTransform(-213,-25);
  Lens(g,197,9,32,32,16,38);
  using(var cog=new Pen(Color.White,1.6f)){
  cog.LineJoin=LineJoin.Round;
@@ -1016,6 +1239,7 @@ partial class Mini:Form{
  g.TranslateTransform(0,-3);CacheLayer(big);}
  }
  if(expanded){
+ PaintRatings(g);
  LabelGlass(g,duration>0?Stamp(elapsed)+" / "+Stamp(duration):"— / —",108,48,112,11,true,235);
  LabelGlass(g,vol<0?"—":"%"+vol,253,48,52,11,true,235);
  using(var stroke=new Pen(A(220,0xffffff),1.3f)){

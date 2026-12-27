@@ -1,4 +1,5 @@
 ﻿$ErrorActionPreference='Stop'
+& "$PSScriptRoot/tests/compat.ps1"
 $key=[Security.Cryptography.CngKey]::Open('MyMoosh.MusicOverlay.Release.1')
 $rsa=[Security.Cryptography.RSACng]::new($key)
 try {

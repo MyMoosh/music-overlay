@@ -47,7 +47,7 @@ partial class Mini {
        f.Controls.Add(l);return l;};
     label(header,18,8,448,32);
     string[] names={"Uygulama","Windows medya erişimi","Medya oturumu","Şarkı bilgisi","Albüm kapağı",
-       SpotifyApp?"Spotify ses seviyesi":"Chrome ses seviyesi","Oynat / duraklat","Önceki / sonraki","Alt + K"};
+       SpotifyApp?"Spotify ses seviyesi":"YouTube ses seviyesi","Oynat / duraklat","Önceki / sonraki","Alt + K"};
     var labels=new Label[names.Length];
     for(int i=0;i<names.Length;i++){
        int y=46+i*35;
@@ -96,7 +96,7 @@ partial class Mini {
              session!=null?"Eşleşti":"Eşleşmedi",
              TrackStatus(session!=null,source.Length>0,source=="PLAYER",waiting!=null),
              cover==null?"Görsel yok":waiting!=null?"Son kayıt":"Görsel var",
-             level>=0?"Okunabiliyor":"Okunamadı",play,skip,registered?"Kayıtlı":"Kullanımda veya kapalı"};
+             level>=0?"%"+level:"Okunamadı",play,skip,registered?"Kayıtlı":"Kullanımda veya kapalı"};
           for(int i=0;i<values.Length;i++){
              labels[i].Text=values[i];
              labels[i].ForeColor=A(255,values[i]=="Eşleşti"||values[i]=="Okunabiliyor"||values[i]=="Görsel var"||values[i]=="Erişim var"?0xa4ffe9:0xf5edff);}

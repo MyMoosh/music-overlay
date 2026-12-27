@@ -19,6 +19,14 @@ foreach($spotify in @($false,$true)){
      Assert-MediaCheck ($area.Contains($panel)) "$exe panel bounds $percent% screen $($area.Width)"
    }
  }
+ $hit=$type.GetMethod("RatingAt",$flags)
+ Assert-MediaCheck ($hit.Invoke($null,@([Drawing.Point]::new(190,25),$spotify)) -eq $(if($spotify){1}else{-1})) "$exe heart or dislike"
+ Assert-MediaCheck ($hit.Invoke($null,@([Drawing.Point]::new(164,25),$spotify)) -eq $(if($spotify){0}else{1})) "$exe like placement"
+ foreach($pt in [Drawing.Point]::new(216,25),[Drawing.Point]::new(190,70),[Drawing.Point]::new(294,25)){
+   Assert-MediaCheck ($hit.Invoke($null,@($pt,$spotify)) -eq 0) "$exe separate rating hit area"
+ }
+ $named=$type.GetMethod("Named",$flags)
+ Assert-MediaCheck (!$named.Invoke($null,@("Like|Beğen","Dislike"))) "$exe no partial rating match"
  $track=$type.GetMethod("TrackStatus",$flags)
  Assert-MediaCheck ($track.Invoke($null,@($false,$true,$true,$false)) -eq "Oynatıcı çubuğundan") "$exe fallback"
  Assert-MediaCheck ($track.Invoke($null,@($false,$true,$false,$true)) -eq "Son bilgi beklemede") "$exe stale status"
@@ -51,11 +59,22 @@ foreach($spotify in @($false,$true)){
   $stream.Dispose()
  }
  $b.Dispose()
+ $vh=$type.GetMethod("VolumeHit",$flags)
+ Assert-MediaCheck (!$vh.Invoke($null,@([Drawing.Point]::new(233,55)))) "$exe speaker label cannot zero volume"
+ Assert-MediaCheck (!$vh.Invoke($null,@([Drawing.Point]::new(226,76)))) "$exe volume gutter ignored"
+ Assert-MediaCheck ($vh.Invoke($null,@([Drawing.Point]::new(233,76)))) "$exe intentional volume minimum"
+ Assert-MediaCheck ($vh.Invoke($null,@([Drawing.Point]::new(300,76)))) "$exe intentional volume maximum"
+ Assert-MediaCheck (!$source.Contains('SendKeys.SendWait(')) "$exe avoids racy SendKeys"
+ Assert-MediaCheck ($source.Contains('SendCtrlKey(') -and $source.Contains('IsPlayerMuted(')) "$exe guards search against muting"
  if(!$spotify){
+  Assert-MediaCheck (!$source.Contains('"^0"')) "no zoom reset shortcut"
   $titleClass=$type.GetMethod("TitleClass",$flags)
   Assert-MediaCheck ($titleClass.Invoke($null,@("ytmusic-player-bar title extra"))) "reordered player classes"
   Assert-MediaCheck (!$titleClass.Invoke($null,@("subtitle style-scope ytmusic-player-bar"))) "ignore subtitle"
   Assert-MediaCheck (!$titleClass.Invoke($null,@("title style-scope playlist"))) "ignore playlist"
+  Assert-MediaCheck ($titleClass.Invoke($null,@("title style-scope ytmusic-player-controls"))) "expanded player title"
+  $button=$type.GetMethod("SkipButton",$flags)
+  Assert-MediaCheck ($button.Invoke($null,@("","next-button style-scope ytmusic-player-controls","",1))) "expanded player next"
   $refresh=$type.GetMethod("NeedsRefresh",$flags)
   Assert-MediaCheck ($refresh.Invoke($null,@("CHROME","A","X","B","X"))) "missed track event"
   Assert-MediaCheck ($refresh.Invoke($null,@("CHROME","A","X","A","Y"))) "artist changed"
@@ -66,6 +85,19 @@ foreach($spotify in @($false,$true)){
   Assert-MediaCheck (!$button.Invoke($null,@("","carousel","Next",1))) "ignore carousel"
   Assert-MediaCheck ($button.Invoke($null,@("","ytmusic-player-bar","Anterior",-1))) "Spanish previous"
   Assert-MediaCheck ($type.GetMethod("IsPlayLabel",$flags).Invoke($null,@("Abspielen"))) "German play"
+  $scope=$type.GetMethod("PlayerScope",$flags)
+  $missing=$type.GetMethod("IsMissing",$flags)
+  Assert-MediaCheck (!$missing.Invoke($null,@(2))) "retain metadata during transient failures"
+  Assert-MediaCheck ($missing.Invoke($null,@(3))) "expire stale metadata"
+  foreach($layout in "ytmusic-player-bar","ytmusic-player-controls"){
+    Assert-MediaCheck ($scope.Invoke($null,@("play-pause-button style-scope $layout"))) "play without title in $layout"
+    Assert-MediaCheck ($button.Invoke($null,@("","previous-button style-scope $layout","",-1))) "previous in $layout"
+    Assert-MediaCheck ($button.Invoke($null,@("","$layout","Sonraki",1))) "localized next in $layout"
+  }
+  Assert-MediaCheck (!$scope.Invoke($null,@("play-pause-button style-scope ytmusic-playlist")))"ignore playlist controls"
+  Assert-MediaCheck ($source.Contains('var label=resume?null:PlayerTitle(root);')) "play independent of title"
+  Assert-MediaCheck (!$source.Split(@("static bool InvokePlayerSkip"),[StringSplitOptions]::None)[1].Split(@("async System.Threading.Tasks.Task SkipFromBar"),[StringSplitOptions]::None)[0].Contains("PlayerTitle(")) "skip independent of title"
+  Assert-MediaCheck ($match.Invoke($null,@("Chrome._crx_cinhimbnkkghhklpknlkffjgod",$false))) "compact Chrome app id"
   $same=$type.GetMethod("SameTrack",$flags)
   Assert-MediaCheck (!$same.Invoke($null,@("Song","A","Song","B"))) "ignore different artist"
  }

@@ -9,6 +9,7 @@ static class ChromeLevel{
  delegate int Item(IntPtr self,int n,out IntPtr result);
  delegate int Read(IntPtr self,out float value);
  delegate int Write(IntPtr self,float value,ref Guid context);
+ delegate int WriteMute(IntPtr self,int mute,ref Guid context);
  static T Fn<T>(IntPtr p,int n) where T:class{return Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(Marshal.ReadIntPtr(p),n*IntPtr.Size),typeof(T)) as T;}
  static void Free(IntPtr p){if(p!=IntPtr.Zero)Marshal.Release(p);}
  static IntPtr Q(IntPtr p,string id){Guid g=new Guid(id);IntPtr r;Marshal.ThrowExceptionForHR(Marshal.QueryInterface(p,ref g,out r));return r;}
@@ -32,8 +33,12 @@ static class ChromeLevel{
  using(var p=Process.GetProcessById(pid))if(p.ProcessName!="chrome")continue;
  volume=Q(session,"87ce5498-68d6-44e5-9215-6da47ef883d8");
  Guid empty=Guid.Empty;
- if(level>=0)Marshal.ThrowExceptionForHR(Fn<Write>(volume,3)(volume,level/100f,ref empty));
- float f;if(Fn<Read>(volume,4)(volume,out f)>=0)result=(int)Math.Round(f*100);
+ if(level>=0){
+  Marshal.ThrowExceptionForHR(Fn<Write>(volume,3)(volume,level/100f,ref empty));
+  if(level>0)try{Fn<WriteMute>(volume,5)(volume,0,ref empty);}catch{}
+ }
+ int muted=0;try{Fn<GetInt>(volume,6)(volume,out muted);}catch{}
+ float f;if(Fn<Read>(volume,4)(volume,out f)>=0)result=muted!=0?0:(int)Math.Round(f*100);
  }catch{}finally{Free(volume);Free(control);Free(session);}
  }
  }catch{}finally{Free(list);Free(mgr);Free(dev);Free(en);Free(root);}
