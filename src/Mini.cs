@@ -53,7 +53,9 @@ class Mini:Form{
  Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);rescue.Icon=Icon;rescue.Text="YouTube Music Overlay • Oyun kilidini kaldır";
  rescue.MouseClick+=(o,e)=>{if(game)ToggleGame();};
  FormClosed+=(o,e)=>{keysReady=false;if(registered)UnregisterHotKey(Handle,73);keyCheck.Dispose();rescue.Dispose();};
- Shown+=async(o,e)=>{keysReady=true;BindKeys();
+ buttonCheck.Tick+=(o,e)=>CheckButton();
+ FormClosed+=(o,e)=>buttonCheck.Dispose();
+ Shown+=async(o,e)=>{keysReady=true;BindKeys();CheckButton();buttonCheck.Start();
 
  RenderGlass();try{manager=await RunOp(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());manager.SessionsChanged+=(x,y)=>Post(SelectMusic);manager.CurrentSessionChanged+=(x,y)=>Post(SelectMusic);SelectMusic();}catch{Text="Media error";artist="Medya erişimi yok";RenderGlass();}};
  }
@@ -261,28 +263,63 @@ class Mini:Form{
  protected override void OnPaint(PaintEventArgs e){var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;int x=Width/2,y=Height/2;using(var p=new Pen(Color.WhiteSmoke,1.6f)){g.DrawLines(p,new[]{new Point(x-6,y-4),new Point(x,y+2),new Point(x+6,y-4)});g.DrawLine(p,x-7,y+6,x+7,y+6);}}
  }
  DownButton down;
+ [DllImport("user32.dll")]static extern uint GetDpiForWindow(IntPtr hwnd);
+ [DllImport("user32.dll")]static extern bool IsZoomed(IntPtr hwnd);
+ [DllImport("dwmapi.dll")]static extern int DwmGetWindowAttribute(IntPtr hwnd,int attribute,out BoundsData value,int size);
+ readonly Timer buttonCheck=new Timer{Interval=500};
+ IntPtr buttonWindow;
+ uint buttonPid;
  IntPtr watch;
  EventProc callback;
  void RemoveButton(){
+ buttonWindow=IntPtr.Zero;
  if(watch!=IntPtr.Zero){UnhookWinEvent(watch);watch=IntPtr.Zero;}
  if(down!=null){down.Dispose();down=null;}}
+ void CheckButton(){
+ if(IsDisposed||Disposing)return;
+ if(buttonWindow!=IntPtr.Zero){PositionButton();return;}
+ var h=Locate();
+ if(h!=IntPtr.Zero&&IsWindowVisible(h)&&!IsIconic(h))InstallButton();
+ }
  void PositionButton(){
  if(down==null||down.IsDisposed)return;
- if(panel==IntPtr.Zero||!IsWindowVisible(panel)||IsIconic(panel)||Locate()!=panel){down.Hide();return;}
+ IntPtr h=buttonWindow;
+ uint pid;
+ if(h==IntPtr.Zero||GetWindowThreadProcessId(h,out pid)==0||pid!=buttonPid){RemoveButton();return;}
+ if(!IsWindowVisible(h)||IsIconic(h)){down.Hide();return;}
  BoundsData rect;
- if(!GetWindowRect(panel,out rect)){down.Hide();return;}
- Point pt=new Point(rect.r,rect.t);
- pt.X-=5;
- down.Bounds=new Rectangle(pt.X-49,pt.Y,49,35);
- if(!down.Visible)down.Show(new MusicOwner(panel));
- SetWindowPos(down.Handle,new IntPtr(-1),pt.X-49,pt.Y,49,35,16);}
+ if(DwmGetWindowAttribute(h,9,out rect,Marshal.SizeOf(typeof(BoundsData)))!=0&&!GetWindowRect(h,out rect)){down.Hide();return;}
+ if(IsZoomed(h)){
+ var work=Screen.FromHandle(h).WorkingArea;
+ rect.r=Math.Min(rect.r,work.Right);rect.t=Math.Max(rect.t,work.Top);}
+ double scale=Math.Max(96u,GetDpiForWindow(h))/96.0;
+ int width=(int)Math.Ceiling(47*scale),height=(int)Math.Ceiling(34*scale);
+ var bounds=new Rectangle(rect.r-width,rect.t,width,height);
+ if(down.Bounds!=bounds)down.Bounds=bounds;
+ bool top=(GetWindowLong(h,-20)&8)!=0;
+ if(down.TopMost!=top)down.TopMost=top;
+ if(!down.Visible)down.Show(new MusicOwner(h));
+ }
  void InstallButton(){
+ var target=Locate();
+ if(target==IntPtr.Zero)return;
+ if(buttonWindow==target&&down!=null&&!down.IsDisposed){PositionButton();return;}
  RemoveButton();
+ uint pid;uint thread=GetWindowThreadProcessId(target,out pid);
+ if(thread==0)return;
+ try{using(var p=Process.GetProcessById((int)pid))
+ if(!String.Equals(p.ProcessName,"chrome",StringComparison.OrdinalIgnoreCase))return;}catch{return;}
+ buttonWindow=target;buttonPid=pid;
  down=new DownButton();
- down.MouseUp+=(o,e)=>{if(e.Button!=MouseButtons.Left||!down.ClientRectangle.Contains(e.Location))return;if(panel!=IntPtr.Zero&&Locate()==panel)ClosePanel(true);else RemoveButton();};
- uint pid;uint thread=GetWindowThreadProcessId(panel,out pid);
- callback=(hook,ev,h,obj,child,tid,time)=>{if(h!=panel||obj!=0||child!=0)return;
- if(ev==0x8001){markedPanel=gameBehind=IntPtr.Zero;RemoveButton();panel=IntPtr.Zero;}
+ down.MouseUp+=(o,e)=>{
+ if(e.Button!=MouseButtons.Left||down==null||!down.ClientRectangle.Contains(e.Location))return;
+ uint current;
+ if(GetWindowThreadProcessId(target,out current)==0||current!=pid){RemoveButton();return;}
+ if(panel==target)ClosePanel(true);
+ else{down.Hide();ShowWindow(target,6);}
+ };
+ callback=(hook,ev,h,obj,child,tid,time)=>{if(hook!=watch||h!=buttonWindow||obj!=0||child!=0)return;
+ if(ev==0x8001){if(panel==h){markedPanel=gameBehind=IntPtr.Zero;panel=IntPtr.Zero;}RemoveButton();}
  else if(ev==0x8002||ev==0x8003||ev==0x800B)PositionButton();};
  watch=SetWinEventHook(0x8001,0x800B,IntPtr.Zero,callback,pid,thread,0);
  PositionButton();}
@@ -348,28 +385,40 @@ class Mini:Form{
  panel=IntPtr.Zero;}
 
  [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
- static void FocusMusicSearch(IntPtr h){
+ async System.Threading.Tasks.Task FocusMusicSearch(IntPtr h){
  bool invoked=false;
- var field=new AndCondition(new PropertyCondition(AutomationElement.AutomationIdProperty,"input"),
- new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.ComboBox),new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit)));
- var trigger=new OrCondition(new PropertyCondition(AutomationElement.NameProperty,"Aramayı başlat"),
- new PropertyCondition(AutomationElement.NameProperty,"Start search"),new PropertyCondition(AutomationElement.NameProperty,"Search"),new PropertyCondition(AutomationElement.NameProperty,"Ara"));
- for(int step=0;step<19;step++){
- System.Threading.Thread.Sleep(step==0?90:step<6?140:380);
- if(!IsWindowVisible(h)||IsIconic(h)||GetForegroundWindow()!=h)return;
+ for(int step=0;step<24;step++){
+ if(step>0)await System.Threading.Tasks.Task.Delay(step<7?100:260);
+ if(IsDisposed||game||panel!=h||!IsWindowVisible(h)||IsIconic(h))return;
+ var front=GetForegroundWindow();
+ if(front!=h){
+ if(front!=Handle&&(down==null||!down.IsHandleCreated||front!=down.Handle))return;
+ SetForegroundWindow(h);
+ if(GetForegroundWindow()!=h)continue;}
+ int result=await System.Threading.Tasks.Task.Run(()=>{
  try{
  var root=AutomationElement.FromHandle(h);
- var input=root.FindFirst(TreeScope.Descendants,field);
- if(input!=null&&!input.Current.IsOffscreen&&input.Current.IsKeyboardFocusable){
- if(GetForegroundWindow()!=h)return;
+ var field=new PropertyCondition(AutomationElement.AutomationIdProperty,"input");
+ foreach(AutomationElement input in root.FindAll(TreeScope.Descendants,field)){
+ if(input.Current.IsOffscreen||!input.Current.IsEnabled||!input.Current.IsKeyboardFocusable)continue;
+ if(input.Current.ControlType!=ControlType.ComboBox&&input.Current.ControlType!=ControlType.Edit)continue;
+ if(GetForegroundWindow()!=h)return 0;
  if(!input.Current.HasKeyboardFocus)input.SetFocus();
- return;}
- if(invoked)continue;
+ if(input.Current.HasKeyboardFocus)return 2;
+ return 1;}
+ if(invoked||GetForegroundWindow()!=h)return 0;
+ var trigger=new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
+ new OrCondition(new PropertyCondition(AutomationElement.NameProperty,"Aramayı başlat"),
+ new PropertyCondition(AutomationElement.NameProperty,"Start search"),new PropertyCondition(AutomationElement.NameProperty,"Search"),new PropertyCondition(AutomationElement.NameProperty,"Ara")));
  foreach(AutomationElement item in root.FindAll(TreeScope.Descendants,trigger)){
  object action;
- if(!item.Current.IsOffscreen&&item.TryGetCurrentPattern(InvokePattern.Pattern,out action)&&GetForegroundWindow()==h){
- ((InvokePattern)action).Invoke();invoked=true;break;}}
- }catch(ElementNotAvailableException){}catch(InvalidOperationException){}catch(COMException){}catch{return;}
+ if(!item.Current.IsOffscreen&&item.Current.IsEnabled&&item.TryGetCurrentPattern(InvokePattern.Pattern,out action)&&GetForegroundWindow()==h){
+ ((InvokePattern)action).Invoke();return 1;}}
+ }catch(ElementNotAvailableException){}catch(InvalidOperationException){}catch(COMException){}
+ return 0;});
+ if(result==2)return;
+ if(result==1)invoked=true;
+
  }}
  IntPtr fittedWindow;
  async System.Threading.Tasks.Task FitMusicContent(IntPtr h){
@@ -409,10 +458,11 @@ class Mini:Form{
  if(!fromGame||markedPanel!=h)ResetMusicMark();
  if(fromGame){gameBehind=background;if(MarkMusic(h,true))markedPanel=h;}
  ShowWindow(h,9);SetWindowPos(h,new IntPtr(-1),x,y,w,height,64);SetForegroundWindow(h);InstallButton();
+ if(searchPending)SetForegroundWindow(h);
  if(fromGame&&MarkMusic(h,true))markedPanel=h;
  try{await FitMusicContent(h);}catch{}
  if(panel!=h||IsDisposed)return;
- if(searchPending){await System.Threading.Tasks.Task.Run(()=>FocusMusicSearch(h));if(!IsDisposed&&panel==h){PositionButton();if(markedPanel==h&&GetForegroundWindow()==h)MarkMusic(h,true);}}
+ if(searchPending){await FocusMusicSearch(h);if(!IsDisposed&&panel==h){PositionButton();if(markedPanel==h&&GetForegroundWindow()==h)MarkMusic(h,true);}}
  }catch{artist="YouTube Music açılamadı";RenderGlass();}finally{busy=false;searchPending=false;}}
  [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
  [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
@@ -609,7 +659,7 @@ class Mini:Form{
  line("Oynatma",22,198,105,40,bold,accent);
  line("Fareyi widget’ın üzerine getir. Şarkıyı değiştir, süreyi veya sesi ayarla.",130,198,310,40,normal,soft);
  line("Arama",22,248,105,40,bold,accent);
- line("Başlık müzik penceresini açar. Büyüteçle arama kutusuna geç.",130,248,310,40,normal,soft);
+ line("Başlık müzik penceresini açar. Büyütece bas ve şarkı adını yaz.",130,248,310,40,normal,soft);
  line("Konum",22,298,105,40,bold,accent);
  line("Başlığı sürükle. Raptiyeyle konumu sabitle veya sabitlemeyi kaldır.",130,298,310,40,normal,soft);
  line("Görünüm",22,348,105,40,bold,accent);

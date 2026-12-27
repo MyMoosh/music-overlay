@@ -256,7 +256,7 @@ class Mini:Form{
  y=below>=above?widget.Bottom+8:widget.Top-8-h;
  }else{
  int left=widget.Left-b.Left-8,right=b.Right-widget.Right-8;
- if(Math.Max(left,right)>=Math.Min(w,650)){
+ if(Math.Max(left,right)>=w){
  w=Math.Min(w,Math.Max(left,right));x=right>=left?widget.Right+8:widget.Left-8-w;
  }else if(Math.Max(left,right)>=48){
  x=right>=left?Math.Min(b.Right-w,widget.Right+8):Math.Max(b.Left,widget.Left-8-w);}
@@ -307,6 +307,68 @@ class Mini:Form{
  panel=IntPtr.Zero;}
 
  [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+ async System.Threading.Tasks.Task FocusMusicSearch(IntPtr h){
+ bool invoked=false;
+ for(int step=0;step<24;step++){
+ if(step>0)await System.Threading.Tasks.Task.Delay(step<7?100:260);
+ if(IsDisposed||game||panel!=h||!IsWindowVisible(h)||IsIconic(h))return;
+ var front=GetForegroundWindow();
+ if(front!=h){
+ if(front!=Handle&&(down==null||!down.IsHandleCreated||front!=down.Handle))return;
+ SetForegroundWindow(h);
+ if(GetForegroundWindow()!=h)continue;}
+ int result=await System.Threading.Tasks.Task.Run(()=>{
+ try{
+ var root=AutomationElement.FromHandle(h);
+ var field=new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.ComboBox),new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit));
+ foreach(AutomationElement input in root.FindAll(TreeScope.Descendants,field)){
+ if(input.Current.IsOffscreen||!input.Current.IsEnabled||!input.Current.IsKeyboardFocusable)continue;
+ string name=input.Current.Name??"";
+ if(input.Current.ClassName=="OmniboxViewViews"||!(name=="What do you want to play?"||name.StartsWith("Ne dinlemek")||name=="Search"||name=="Ara"||name.StartsWith("Ne çalmak")))continue;
+ if(GetForegroundWindow()!=h)return 0;
+ if(!input.Current.HasKeyboardFocus)input.SetFocus();
+ if(input.Current.HasKeyboardFocus)return 2;
+ return 1;}
+ if(invoked||GetForegroundWindow()!=h)return 0;
+ var trigger=new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
+ new OrCondition(new PropertyCondition(AutomationElement.NameProperty,"Aramayı başlat"),
+ new PropertyCondition(AutomationElement.NameProperty,"Start search"),new PropertyCondition(AutomationElement.NameProperty,"Search"),new PropertyCondition(AutomationElement.NameProperty,"Ara")));
+ foreach(AutomationElement item in root.FindAll(TreeScope.Descendants,trigger)){
+ object action;
+ if(!item.Current.IsOffscreen&&item.Current.IsEnabled&&item.TryGetCurrentPattern(InvokePattern.Pattern,out action)&&GetForegroundWindow()==h){
+ ((InvokePattern)action).Invoke();return 1;}}
+ }catch(ElementNotAvailableException){}catch(InvalidOperationException){}catch(COMException){}
+ return 0;});
+ if(result==2)return;
+ if(result==1)invoked=true;
+ if(step==5&&!invoked&&!IsDisposed&&panel==h&&GetForegroundWindow()==h&&Control.ModifierKeys==Keys.None){SendKeys.SendWait("^l");invoked=true;}
+ }}
+ [DllImport("user32.dll")]static extern uint GetDpiForWindow(IntPtr hwnd);
+ [DllImport("user32.dll")]static extern bool IsZoomed(IntPtr hwnd);
+ IntPtr compactWindow;
+ async System.Threading.Tasks.Task CompactSpotify(IntPtr h,Rectangle target){
+ // The desktop client enforces a larger minimum than its zoomed layout needs.
+ const int showCompact=0x0400|0x0040; // SWP_NOSENDCHANGING | SWP_SHOWWINDOW
+ for(int attempt=0;attempt<12;attempt++){
+ if(IsDisposed||panel!=h||game||!IsWindowVisible(h)||IsIconic(h))return;
+ if(IsZoomed(h))ShowWindow(h,9);
+ SetWindowPos(h,new IntPtr(-1),target.X,target.Y,target.Width,target.Height,showCompact);
+ SetForegroundWindow(h);
+ await System.Threading.Tasks.Task.Delay(100);
+ if(IsDisposed||panel!=h||game||IsIconic(h)||!IsWindowVisible(h))return;
+ if(GetForegroundWindow()!=h&&GetForegroundWindow()!=Handle)return;
+ if(!IsZoomed(h))break;
+ }
+ if(compactWindow==h)return;
+ for(int step=0;step<5;step++){
+ if(IsDisposed||panel!=h||game||GetForegroundWindow()!=h||!IsWindowVisible(h)||IsIconic(h)||Control.ModifierKeys!=Keys.None)return;
+ SendKeys.SendWait(step==0?"^0":"^-");
+ await System.Threading.Tasks.Task.Delay(100);
+ }
+ if(IsDisposed||panel!=h||game||GetForegroundWindow()!=h||!IsWindowVisible(h)||IsIconic(h))return;
+ SetWindowPos(h,new IntPtr(-1),target.X,target.Y,target.Width,target.Height,showCompact);
+ compactWindow=h;
+ }
  bool searchPending;
  async void OpenMusic(bool showOnly=false,bool search=false){
  if(search)searchPending=true;
@@ -325,11 +387,16 @@ class Mini:Form{
  if(!showOnly&&!searchPending&&prior==h&&panel==h&&IsWindowVisible(h)&&!IsIconic(h)){ClosePanel(true);return;}
  if(panel!=h){saved.length=Marshal.SizeOf(typeof(Placement));if(!GetWindowPlacement(h,ref saved))return;panel=h;GetWindowThreadProcessId(h,out panelPid);}
  var b=Screen.FromControl(this).WorkingArea;
- var target=FitPanel(b,Bounds,518,530);
- int x=target.X,y=target.Y,w=target.Width,height=target.Height;
+ double factor=Math.Max(96u,GetDpiForWindow(h))/96.0;
+ var target=FitPanel(b,Bounds,(int)Math.Ceiling(560*factor),Math.Max(530,(int)Math.Ceiling(424*factor)));
+
  if(!fromGame||markedPanel!=h)ResetMusicMark();
  if(fromGame){gameBehind=background;if(MarkMusic(h,true))markedPanel=h;}
- ShowWindow(h,9);SetWindowPos(h,new IntPtr(-1),x,y,w,height,64);SetForegroundWindow(h);InstallButton();
+ ShowWindow(h,9);
+ await CompactSpotify(h,target);
+ if(IsDisposed||panel!=h||game||IsIconic(h)||!IsWindowVisible(h))return;
+ InstallButton();
+ if(searchPending)SetForegroundWindow(h);
  await System.Threading.Tasks.Task.Delay(180);
  if(IsDisposed||panel!=h||game||!IsWindowVisible(h)||IsIconic(h))return;
  if(GetForegroundWindow()==prior||GetForegroundWindow()==h){
@@ -340,7 +407,7 @@ class Mini:Form{
  if(fromGame&&MarkMusic(h,true))markedPanel=h;
 
  if(panel!=h||IsDisposed)return;
- if(searchPending){await System.Threading.Tasks.Task.Delay(350);if(!IsDisposed&&GetForegroundWindow()==h&&Control.ModifierKeys==Keys.None)SendKeys.SendWait("^l");if(!IsDisposed&&panel==h){PositionButton();if(markedPanel==h&&GetForegroundWindow()==h)MarkMusic(h,true);}}
+ if(searchPending){await FocusMusicSearch(h);if(!IsDisposed&&panel==h){PositionButton();if(markedPanel==h&&GetForegroundWindow()==h)MarkMusic(h,true);}}
  }catch{artist="Spotify açılamadı";RenderGlass();}finally{busy=false;searchPending=false;}}
  [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
  [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
@@ -540,7 +607,7 @@ class Mini:Form{
  line("Oynatma",22,198,105,40,bold,accent);
  line("Fareyi widget’ın üzerine getir. Şarkıyı değiştir, süreyi veya sesi ayarla.",130,198,310,40,normal,soft);
  line("Arama",22,248,105,40,bold,accent);
- line("Başlık müzik penceresini açar. Büyüteçle arama kutusuna geç.",130,248,310,40,normal,soft);
+ line("Başlık müzik penceresini açar. Büyütece bas ve şarkı adını yaz.",130,248,310,40,normal,soft);
  line("Konum",22,298,105,40,bold,accent);
  line("Başlığı sürükle. Raptiyeyle konumu sabitle veya sabitlemeyi kaldır.",130,298,310,40,normal,soft);
  line("Görünüm",22,348,105,40,bold,accent);
