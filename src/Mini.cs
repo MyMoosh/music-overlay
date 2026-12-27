@@ -622,12 +622,37 @@ partial class Mini:Form{
  bool registered,game,fixedPlace,keysReady,held,havePress;
  int lastPress;
  static bool Down(int key){return GetAsyncKeyState(key)<0;}
+ [DllImport("user32.dll")]static extern IntPtr GetWindow(IntPtr h,uint cmd);
+ IntPtr lastFront;
+ int topTick;
+ bool MenuOpen(){
+ return (gearMenu!=null&&gearMenu.Visible)||(ContextMenuStrip!=null&&ContextMenuStrip.Visible)
+ ||(guide!=null&&!guide.IsDisposed&&guide.Visible)||(diagnostics!=null&&!diagnostics.IsDisposed&&diagnostics.Visible);}
+ void KeepOnTop(bool frameChanged=false){
+ if(IsDisposed||!IsHandleCreated||!TopMost||!Visible||MenuOpen())return;
+ SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,frameChanged?0x33:0x13);}
+ async void ReassertTopMost(){
+ await System.Threading.Tasks.Task.Delay(120);
+ KeepOnTop();}
+ bool CoveredByOther(){
+ uint selfPid=(uint)Process.GetCurrentProcess().Id;
+ for(IntPtr prev=GetWindow(Handle,3);prev!=IntPtr.Zero;prev=GetWindow(prev,3)){
+ if(!IsWindowVisible(prev))continue;
+ uint pid;GetWindowThreadProcessId(prev,out pid);
+ if(pid==selfPid)continue;
+ BoundsData r;if(!GetWindowRect(prev,out r)||r.r-r.l<=2||r.b-r.t<=2)continue;
+ if(r.r<=Left||r.l>=Right||r.b<=Top||r.t>=Bottom)continue;
+ try{using(var p=Process.GetProcessById((int)pid)){
+  if(String.Equals(p.ProcessName,"YouTubeMusicOverlay",StringComparison.OrdinalIgnoreCase)||String.Equals(p.ProcessName,"SpotifyOverlay",StringComparison.OrdinalIgnoreCase))continue;
+ }}catch{}
+ return true;}
+ return false;}
  void BindKeys(){
  registered=RegisterHotKey(Handle,73,0x4001,75);
  gameItem.Text=registered?"Oyun kilidi     Alt+K":"Oyun kilidi (Alt+K kullanımda)";
  keyCheck.Tick-=CheckKeys;
  keyCheck.Tick+=CheckKeys;
- keyCheck.Enabled=registered;
+ keyCheck.Enabled=true;
  held=Down(75)&&Down(18);}
  protected override void OnHandleCreated(EventArgs e){
  base.OnHandleCreated(e);if(keysReady)BindKeys();}
@@ -635,6 +660,10 @@ partial class Mini:Form{
  if(keysReady){keyCheck.Stop();if(registered)UnregisterHotKey(Handle,73);registered=false;}
  base.OnHandleDestroyed(e);}
  void CheckKeys(object sender,EventArgs e){
+ var front=GetForegroundWindow();
+ if(lastFront!=front){lastFront=front;KeepOnTop();}
+ else if(++topTick>=15){topTick=0;if(TopMost&&Visible&&!MenuOpen()&&CoveredByOther())KeepOnTop();}
+ if(!registered)return;
  bool k=Down(75);
  if(!k||!Down(18)){held=false;return;}
  if(held)return;
@@ -868,7 +897,9 @@ partial class Mini:Form{
  if(game&&panel!=IntPtr.Zero&&IsWindowVisible(panel))ClosePanel(true);
  Expand(false);
  int style=GetWindowLong(Handle,-20);
- SetWindowLong(Handle,-20,game?style|32:style&~32);
+ SetWindowLong(Handle,-20,(game?style|32:style&~32)|(TopMost?8:0));
+ KeepOnTop(true);
+ ReassertTopMost();
  rescue.Visible=game;gameItem.Checked=game;
  if(game&&!registered)rescue.ShowBalloonTip(3000,"Oyun kilidi","Kilidi açmak için bu simgeye tıkla.",ToolTipIcon.Info);
  RenderGlass();}
