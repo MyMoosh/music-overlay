@@ -33,7 +33,7 @@ class Mini:Form{
  System.Threading.RegisteredWaitHandle listener=null;
  ui.Shown+=(o,e)=>{
  listener=System.Threading.ThreadPool.RegisterWaitForSingleObject(signal,(state,timedOut)=>ui.Post(ui.ShowWidget),null,-1,false);
- if(!silent)ui.ShowWidget();ui.LoadInitialTrack();ui.ReadVolume();};
+ if(!silent)ui.ShowWidget();ui.LoadInitialTrack();};
  try{Application.Run(ui);}finally{if(listener!=null)listener.Unregister(null);}
  }}}
  Mini(){
@@ -117,7 +117,7 @@ class Mini:Form{
  }catch{}}
  void Info(S s,MediaPropertiesChangedEventArgs a){Post(RefreshSong);}
  void State(S s,PlaybackInfoChangedEventArgs a){Post(()=>{Playback();if(source.Length==0||source=="PLAYER")RefreshSong();});}
- void Playback(){if(session!=null)ReadVolume();if(session==null&&source.Length>0)return;try{playing=session!=null&&session.GetPlaybackInfo().PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;clock.Enabled=expanded&&playing;if(expanded&&!scrub)UpdateTime();RenderGlass();}catch{}}
+ void Playback(){if(session==null&&source.Length>0)return;try{playing=session!=null&&session.GetPlaybackInfo().PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;clock.Enabled=expanded&&playing;if(expanded&&!scrub)UpdateTime();RenderGlass();}catch{}}
  System.Threading.Tasks.TaskCompletionSource<S> waiting;
  async void HoldTrack(){
  if(waiting!=null)return;
@@ -340,7 +340,7 @@ class Mini:Form{
 
  if(panel!=h||IsDisposed)return;
  if(searchPending){await System.Threading.Tasks.Task.Delay(350);if(!IsDisposed&&GetForegroundWindow()==h&&Control.ModifierKeys==Keys.None)SendKeys.SendWait("^l");if(!IsDisposed&&panel==h){PositionButton();if(markedPanel==h&&GetForegroundWindow()==h)MarkMusic(h,true);}}
- }catch{artist="Spotify açılamadı";RenderGlass();}finally{busy=false;searchPending=false;ReadVolume();}}
+ }catch{artist="Spotify açılamadı";RenderGlass();}finally{busy=false;searchPending=false;}}
  [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
  [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
  [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int idx);
@@ -686,20 +686,9 @@ class Mini:Form{
  if(queuedVolume<0&&!IsDisposed&&actual!=vol){vol=actual;RenderGlass();}
  if(queuedVolume>=0)await System.Threading.Tasks.Task.Delay(15);
  }
- }finally{adjusting=false;if(vol<0)ReadVolume();}}
+ }finally{adjusting=false;}}
  int volumeVersion;
- async void ReadVolume(){
- if(adjusting||IsDisposed)return;
- int id=++volumeVersion;
- // Windows may publish a media session before its audio stream exists.
- foreach(int delay in new[]{0,200,400,800,1400,2400,4000,6000}){
- if(delay>0)await System.Threading.Tasks.Task.Delay(delay);
- if(id!=volumeVersion||IsDisposed||adjusting)return;
- int level=await System.Threading.Tasks.Task.Run(()=>SpotifyLevel.Access(-1));
- if(id!=volumeVersion||IsDisposed||adjusting)return;
- if(level!=vol){vol=level;if(expanded)RenderGlass();}
- if(level>=0)return;
- }}
+ async void ReadVolume(){if(adjusting)return;int id=++volumeVersion;int level=await System.Threading.Tasks.Task.Run(()=>SpotifyLevel.Access(-1));if(id==volumeVersion&&!IsDisposed&&level!=vol){vol=level;RenderGlass();}}
  void SetLevel(int x){
  int v=Math.Max(0,Math.Min(100,(int)Math.Round((x-233)/0.67)));
  if(vol!=v)SetVolume(v);}
