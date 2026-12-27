@@ -21,7 +21,7 @@ Get-Item -LiteralPath $out | Select-Object FullName,Length
 $digestFile = Join-Path $dest 'Mini.sha256'
 Set-Content -LiteralPath $digestFile -Value (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash -Encoding ascii
 $installer = Join-Path $dest 'MusicMini-Setup.exe'
-& $csc /nologo /target:winexe /optimize+ "/win32icon:$PSScriptRoot\assets\MusicMini.ico" "/resource:$out,Mini" "/resource:$digestFile,Mini.sha256" "/out:$installer" (Join-Path $PSScriptRoot 'installer\Setup.cs') (Join-Path $PSScriptRoot 'src\MusicLaunch.cs')
+& $csc /nologo /target:winexe /optimize+ "/win32icon:$PSScriptRoot\assets\MusicMini.ico" "/resource:$out,Mini" "/resource:$digestFile,Mini.sha256" "/out:$installer" $refs (Join-Path $PSScriptRoot 'installer\ChromeInstall.cs') (Join-Path $PSScriptRoot 'installer\Setup.cs') (Join-Path $PSScriptRoot 'src\MusicLaunch.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
 $bundle = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($installer))
 $stream = $bundle.GetManifestResourceStream('Mini')

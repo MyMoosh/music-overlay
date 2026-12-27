@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Security.Cryptography;
 public class Checks {
@@ -13,6 +13,10 @@ public class Checks {
         Console.WriteLine("PASS " + name);
     }
     public static void Run() {
+        Check(ChromeInstall.Matches("music.youtube.com","Install YouTube Music"),"Chrome install button");
+        Check(ChromeInstall.Matches("https://music.youtube.com/","YouTube Music uygulamasını yükle"),"Turkish Chrome");
+        Check(!ChromeInstall.Matches("music.youtube.com.example.org","Install YouTube Music"),"reject unrelated domain");
+        Check(!ChromeInstall.Matches("music.youtube.com","Install"),"ignore confirmation");
         string dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try {
@@ -46,4 +50,3 @@ public class Checks {
         } finally { Directory.Delete(dir,true); }
     }
 }
-
