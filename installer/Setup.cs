@@ -60,20 +60,56 @@ class Setup:Form{
  const string video="https://youtube.com/shorts/m8-C2w8IstU?si=iKUHVoSqv5-iPaTj";
  static bool Found(){return MusicLaunch.Find()!=null;}
  [STAThread]static void Main(string[] args){if(args.Length==1&&args[0]=="--check"){try{SafeInstall.Package(null);}catch{Environment.ExitCode=1;}return;}Application.EnableVisualStyles();Application.Run(new Setup());}
+ static Color Ink(int rgb){return Color.FromArgb(unchecked((int)0xff000000)|rgb);}
+ static Font Face(int px,bool bold=false){return new Font(bold?"Segoe UI Semibold":"Segoe UI",px,GraphicsUnit.Pixel);}
+ Label Copy(string text,int x,int y,int w,int h,int size,int color,bool bold=false){
+ var line=new Label{Text=text,UseMnemonic=false,Bounds=new Rectangle(x,y,w,h),Font=Face(size,bold),
+ ForeColor=Ink(color),BackColor=Color.Transparent,TextAlign=ContentAlignment.MiddleLeft};
+ Controls.Add(line);return line;}
+ void StyleAction(Button b,bool primary){
+ b.FlatStyle=FlatStyle.Flat;b.Font=Face(14,true);b.ForeColor=Color.White;b.UseVisualStyleBackColor=false;
+ b.BackColor=Ink(primary?0x764bc2:0x302b44);b.FlatAppearance.BorderSize=0;
+ b.FlatAppearance.MouseOverBackColor=Ink(primary?0x8659d5:0x403755);
+ b.FlatAppearance.MouseDownBackColor=Ink(0x52328a);}
+ protected override void OnPaint(PaintEventArgs e){
+ base.OnPaint(e);
+ var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+ using(var line=new Pen(Ink(0x383149)))g.DrawLine(line,390,28,390,389);
+ using(var path=new System.Drawing.Drawing2D.GraphicsPath()){
+ path.AddArc(24,72,36,36,180,90);path.AddArc(330,72,36,36,270,90);
+ path.AddArc(330,194,36,36,0,90);path.AddArc(24,194,36,36,90,90);path.CloseFigure();
+ using(var fill=new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(24,72,342,158),Ink(0x7548b8),Ink(0x342359),60f))
+ using(var rim=new Pen(Ink(0x9873cf))){g.FillPath(fill,path);g.DrawPath(rim,path);}}
+ if(Icon!=null)g.DrawIcon(Icon,new Rectangle(414,27,44,44));
+ }
+ void GuidePanel(){
+ Copy("Kullanım kılavuzu",24,21,340,36,23,0xffffff,true);
+ Copy("Oyun kilidi",41,84,170,38,21,0xffffff,true);
+ Copy("Alt + K",258,82,100,40,26,0xffffff,true);
+ Copy("Alt + K ile kilidi aç veya kapat. Kilitliyken tıklamalar doğrudan oyuna geçer.",41,127,308,46,14,0xffffff,true);
+ Copy("Kilidi kaldırmak için bildirim alanındaki widget simgesine de tıklayabilirsin.",41,173,308,45,14,0xf1eaff);
+ string[] labels={"Oynatma","Arama","Konum","Görünüm"};
+ string[] hints={"Kontroller için fareyi üzerine getir.","Büyüteçle arama kutusuna geç.","Sürükle ve raptiyeyle sabitle.","Dişliden tema ve saydamlığı ayarla."};
+ for(int i=0;i<labels.Length;i++){
+ Copy(labels[i],25,246+37*i,83,32,14,0xd5baff,true);
+ Copy(hints[i],109,246+37*i,264,32,14,0xe7e2f5);}
+ }
  Setup(){
- Text="Music Mini kurulumu";ClientSize=new Size(500,300);StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;Font=new Font("Segoe UI",10);
+ Text="Music Mini kurulumu";AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(794,416);DoubleBuffered=true;BackColor=Ink(0x19162a);ForeColor=Color.White;StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;Font=Face(14);
  Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
  bool found=Found();
- Controls.Add(new Label{Text="Music Mini",Font=new Font("Segoe UI",18,FontStyle.Bold),Bounds=new Rectangle(22,15,450,42)});
- var status=new Label{Text=found?"YouTube Music uygulaması bulundu.":"Chrome içinde Yükle seçeneğini onayladığında Music Mini kurulumu otomatik devam eder.",Bounds=new Rectangle(24,65,450,55)};Controls.Add(status);
- var guide=new LinkLabel{Text="▶  YouTube Music bilgisayara nasıl yüklenir?",Visible=!found,Bounds=new Rectangle(24,124,450,30)};
+ if(found)Copy("Kılavuza daha sonra Ayarlar → Kullanım kılavuzu menüsünden ulaşabilirsin.",414,126,350,52,14,0xd5baff);
+ GuidePanel();Copy("Music Mini",468,23,300,32,22,0xffffff,true);Copy("Kurulum",469,53,280,22,14,0xd5baff,true);
+ var status=new Label{Text=found?"YouTube Music uygulaması bulundu.":"Chrome içinde Yükle seçeneğini onayladığında Music Mini kurulumu otomatik devam eder.",Bounds=new Rectangle(414,91,354,found?30:65),ForeColor=Ink(0xebe7fa)};Controls.Add(status);
+ var guide=new LinkLabel{Text="▶  YouTube Music bilgisayara nasıl yüklenir?",Visible=!found,Bounds=new Rectangle(414,158,356,30),LinkColor=Ink(0xd5baff),ActiveLinkColor=Color.White,VisitedLinkColor=Ink(0xd5baff)};
  guide.LinkClicked+=(o,e)=>{try{Process.Start(new ProcessStartInfo(video){UseShellExecute=true});}catch{MessageBox.Show(video);}};Controls.Add(guide);
- var desktop=new CheckBox{Text="Masaüstü kısayolu oluştur",Checked=true,Bounds=new Rectangle(24,159,400,28)};
- var start=new CheckBox{Text="Windows açıldığında widget’ı başlat",Bounds=new Rectangle(24,189,440,28)};
+ Copy("Kurulum seçenekleri",414,197,350,28,15,0xd5baff,true);
+ var desktop=new CheckBox{Text="Masaüstü kısayolu oluştur",Checked=true,Bounds=new Rectangle(417,229,352,28)};
+ var start=new CheckBox{Text="Windows açıldığında widget’ı başlat",Bounds=new Rectangle(417,260,352,28)};
  Controls.Add(desktop);Controls.Add(start);
- var install=new Button{Text=found?"Music Mini’yi kur":"YouTube Music ve Music Mini’yi kur",Bounds=new Rectangle(175,242,299,38)};
- var skip=new Button{Text="Sadece widget",Visible=!found,Bounds=new Rectangle(20,242,145,38)};
- Controls.Add(skip);
+ var install=new Button{Text=found?"Music Mini’yi kur":"YouTube Music ve Music Mini’yi kur",Bounds=new Rectangle(414,found?343:309,354,44)};
+ var skip=new Button{Text="Sadece widget",Visible=!found,Bounds=new Rectangle(414,362,354,32)};
+ StyleAction(install,true);StyleAction(skip,false);Controls.Add(skip);
  var stop=new System.Threading.CancellationTokenSource();
  FormClosed+=(o,e)=>stop.Cancel();
  Action setup=()=>{try{

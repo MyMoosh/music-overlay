@@ -22,6 +22,14 @@
 Fareyi uzaklaştırdığında yalnızca parça bilgileri görünür. Üzerine geldiğinde oynatma, ses ve süre kontrolleri açılır. Menülerin zemini widget’ın saydamlığından bağımsızdır.
 
 <div align="center">
+<strong>Dişli menüsü</strong><br>
+<img src="docs/settings.png" width="481" alt="Widget üzerindeki dişli menüsü ve Menüyü kapat seçeneği">
+</div>
+
+**Menüyü kapat** yalnızca ayarları kapatır. Widget açık kalır. Uygulamadan çıkmak için sağ tık menüsünde **Widget’ı kapat** seçeneğini kullan.
+
+<div align="center">
+<strong>Sağ tık menüsü ve tema seçenekleri</strong><br>
 <img src="docs/menu.png" height="268" alt="Koyu zeminli sağ tık menüsü"> &nbsp; <img src="docs/themes.png" height="268" alt="Altı tema arasından seçili Mor kristal">
 </div>
 
@@ -49,7 +57,7 @@ Başlat menüsünden widget’ı aç. Müzik penceresi öne gelmez. Oynatıcı s
 | Dişliye bas veya sağ tıkla | Altı tema, boyut ve saydamlık seçeneklerini gösterir. |
 | Alt + K | Oyun kilidini değiştirir. Kilitliyken tıklamalar oyuna geçer. |
 
-**İki widget aynı anda açıksa** Alt + K’yi önce açılan widget alır. Spotify Mini, Alt + K doluysa Alt + S’yi dener. YouTube Music Mini’yi önce başlatırsan iki kısayolu da kullanabilirsin. Etkin kısayolu sağ tık menüsünde görebilirsin. Bildirim alanındaki simge de kilidi açar.
+Her iki uygulamada da **Alt + K** oyun kilidini açar ve kapatır. Kısayol kullanımda ise sağ tık menüsünden **Oyun kilidi** seçeneğini kullan. Kilidi kaldırmak için Windows bildirim alanındaki widget simgesine tıklayabilirsin. **Ayarlar → Kullanım kılavuzu** bölümünde tüm kontrolleri bulabilirsin.
 
 ## Bilinen sınırlar
 

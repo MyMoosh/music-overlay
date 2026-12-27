@@ -46,7 +46,7 @@ class Mini:Form{
  clock.Tick+=(o,e)=>{if(!scrub){UpdateTime();RenderGlass();}};FormClosed+=(o,e)=>{clock.Dispose();DropLayer();if(cover!=null)cover.Dispose();};Expand(false);
  var menu=new ContextMenuStrip();menu.Items.Add("Mini pencereyi aç / gizle",null,(o,e)=>OpenMusic());
  var pin=new ToolStripMenuItem("Her zaman üstte"){CheckOnClick=true,Checked=true};pin.CheckedChanged+=(o,e)=>TopMost=pin.Checked;menu.Items.Add(pin);
- menu.Items.Add("Kapat",null,(o,e)=>Close());ContextMenuStrip=menu; menu.Items.Insert(1,new ToolStripMenuItem("Görev çubuğuna geri getir",null,(o,e)=>{ClosePanel(false);var h=Locate();if(h!=IntPtr.Zero&&!IsWindowVisible(h))ShowWindow(h,7);}));
+ menu.Items.Add("Widget'ı kapat",null,(o,e)=>Close());ContextMenuStrip=menu; menu.Items.Insert(1,new ToolStripMenuItem("Görev çubuğuna geri getir",null,(o,e)=>{ClosePanel(false);var h=Locate();if(h!=IntPtr.Zero&&!IsWindowVisible(h))ShowWindow(h,7);}));
  menu.Items.Insert(0,fixItem);fixItem.Checked=fixedPlace;fixItem.Click+=(o,e)=>TogglePlace();
  menu.Items.Insert(1,gameItem);gameItem.Click+=(o,e)=>ToggleGame();
  menu.Items.Insert(2,Preferences());menu.Items.Insert(3,new ToolStripSeparator());
@@ -467,6 +467,7 @@ class Mini:Form{
  return group;}
  readonly Font menuFont=new Font("Segoe UI",10f,FontStyle.Regular);
  void StyleMenu(ToolStripDropDown popup){
+
  popup.AutoSize=true;popup.Padding=new Padding(5,7,5,7);popup.Font=menuFont;
  popup.Renderer=new Frost(this);popup.DropShadowEnabled=false;
  bool drawing=false;
@@ -532,10 +533,10 @@ class Mini:Form{
  }return bmp;}
  class Frost:ToolStripRenderer{
  public static string Glyph(string t){string icon=null;
- if(t.StartsWith("Konumu"))icon="\uE718";else if(t.StartsWith("Oyun"))icon="\uE72E";
+ if(t=="Kullanım kılavuzu")icon="\uE897";else if(t.StartsWith("Konumu"))icon="\uE718";else if(t.StartsWith("Oyun"))icon="\uE72E";
  else if(t=="Ayarlar")icon="\uE713";else if(t.StartsWith("Mini"))icon="\uE8A7";
  else if(t.StartsWith("Görev"))icon="\uE73F";else if(t.StartsWith("Her zaman"))icon="\uE74A";
- else if(t=="Kapat")icon="\uE711";else if(t=="Boyut")icon="\uE8A3";
+ else if(t==DismissText||t=="Widget'ı kapat")icon="\uE711";else if(t=="Boyut")icon="\uE8A3";
  else if(t=="Saydamlık")icon="\uE706";else if(t=="Tema")icon="\uE790";else if(t.StartsWith("Varsayılan"))icon="\uE72C";
  return icon;} readonly Mini app;
  public Frost(Mini m){app=m;}
@@ -561,12 +562,12 @@ class Mini:Form{
  using(var rim=new Pen(A(e.Item.Selected?72:32,0xffffff))){g.FillPath(b,p);g.DrawPath(rim,p);}}
  if(active)return;
  string t=e.Item.Text;string icon=Glyph(t); if(icon!=null)using(var font=new Font("Segoe MDL2 Assets",14,GraphicsUnit.Pixel))
- TextRenderer.DrawText(g,icon,font,new Rectangle(7,0,22,h),t=="Kapat"?A(255,0xffb7c0):A(255,0xe3efff),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+ TextRenderer.DrawText(g,icon,font,new Rectangle(7,0,22,h),t=="Widget'ı kapat"?A(255,0xffb7c0):A(255,0xe3efff),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
  int index=Array.IndexOf(app.themes,t);
  if(index>=0)using(var b=new LinearGradientBrush(new Rectangle(12,h/2-6,12,12),A(255,app.upper[index]),A(255,app.lower[index]),65f))
  using(var p=new Pen(A(150,0xffffff))){g.FillEllipse(b,12,h/2-6,12,12);g.DrawEllipse(p,12,h/2-6,12,12);}}
  protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){
- e.TextColor=e.Item.Text=="Kapat"?A(255,0xffbbc5):Color.White;
+ e.TextColor=e.Item.Text=="Widget'ı kapat"?A(255,0xffbbc5):Color.White;
  var r=e.TextRectangle; e.TextRectangle=new Rectangle(r.X,0,r.Width,e.Item.Height);e.TextFormat=TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix;base.OnRenderItemText(e);}
  protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e){
  var g=e.Graphics;int y=e.Item.Height/2;g.SmoothingMode=SmoothingMode.AntiAlias;
@@ -575,8 +576,55 @@ class Mini:Form{
  var g=e.Graphics;var r=e.ArrowRectangle;int x=r.Left+r.Width/2-2,y=r.Top+r.Height/2;g.SmoothingMode=SmoothingMode.AntiAlias;
  using(var p=new Pen(A(220,0xe3efff),1.6f)){p.LineJoin=LineJoin.Round;g.DrawLines(p,new[]{new Point(x-2,y-4),new Point(x+2,y),new Point(x-2,y+4)});}}
  }
+ Form guide;
+ void ShowGuide(){
+ if(guide!=null&&!guide.IsDisposed){guide.Activate();return;}
+ var f=new Form{Text="YouTube Music Mini • Kullanım kılavuzu",Icon=Icon,ClientSize=new Size(458,436),
+ FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,
+ StartPosition=FormStartPosition.Manual,ShowInTaskbar=false,TopMost=TopMost,
+ BackColor=A(255,0x19162a),KeyPreview=true,AutoScaleMode=AutoScaleMode.None};
+ guide=f;
+ var normal=new Font("Segoe UI",14,GraphicsUnit.Pixel);
+ var bold=new Font("Segoe UI Semibold",14,GraphicsUnit.Pixel);
+ var large=new Font("Segoe UI Semibold",26,GraphicsUnit.Pixel);
+ f.FormClosed+=(o,e)=>{guide=null;normal.Dispose();bold.Dispose();large.Dispose();};
+ f.KeyDown+=(o,e)=>{if(e.KeyCode==Keys.Escape)f.Close();};
+ Action<string,int,int,int,int,Font,Color> line=(text,x,y,w,h,font,color)=>{
+ f.Controls.Add(new Label{Text=text,Bounds=new Rectangle(x,y,w,h),Font=font,ForeColor=color,
+ BackColor=Color.Transparent,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft});};
+ Color soft=A(255,0xe3ddf6),accent=A(255,0xd5baff);
+ f.Paint+=(o,e)=>{
+ var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+ using(var path=Round(16,14,426,172,18))
+ using(var fill=new LinearGradientBrush(new Rectangle(16,14,426,172),A(255,0x6440a1),A(255,0x30204f),63f))
+ using(var rim=new Pen(A(130,0xd8baff))){g.FillPath(fill,path);g.DrawPath(rim,path);}
+ };
+ line("Oyun kilidi",32,24,218,40,large,Color.White);
+ line("Alt + K",300,24,134,40,large,Color.White);
+ line(registered?"Alt + K ile kilidi aç veya kapat.":"Alt + K kullanımda. Sağ tık menüsünden Oyun kilidi seçeneğini kullan.",32,66,394,40,bold,Color.White);
+ line("Kilitliyken tıklamalar oyuna geçer. Kilidi kaldırmak için aynı tuşlara tekrar bas veya Windows bildirim alanındaki widget simgesine tıkla.",32,106,394,70,normal,soft);
+ line("Oynatma",22,198,105,40,bold,accent);
+ line("Fareyi widget’ın üzerine getir. Şarkıyı değiştir, süreyi veya sesi ayarla.",130,198,310,40,normal,soft);
+ line("Arama",22,248,105,40,bold,accent);
+ line("Başlık müzik penceresini açar. Büyüteçle arama kutusuna geç.",130,248,310,40,normal,soft);
+ line("Konum",22,298,105,40,bold,accent);
+ line("Başlığı sürükle. Raptiyeyle konumu sabitle veya sabitlemeyi kaldır.",130,298,310,40,normal,soft);
+ line("Görünüm",22,348,105,40,bold,accent);
+ line("Dişliden veya sağ tık menüsünden boyutu, saydamlığı ve temayı değiştir.",130,348,310,40,normal,soft);
+ var close=new Button{Text="Kapat",Bounds=new Rectangle(337,396,99,31),FlatStyle=FlatStyle.Flat,BackColor=A(255,0x624196),ForeColor=Color.White,Font=bold};
+ close.FlatAppearance.BorderSize=0;close.Click+=(o,e)=>f.Close();f.Controls.Add(close);
+ var area=Screen.FromControl(this).WorkingArea;
+ var pos=FitPanel(area,Bounds,f.Width,f.Height);
+ f.Location=new Point(Math.Max(area.Left,Math.Min(pos.X,area.Right-f.Width)),Math.Max(area.Top,Math.Min(pos.Y,area.Bottom-f.Height)));
+ f.Show(this);
+ }
+ const string DismissText="Menüyü kapat";
+ void DismissMenus(){
+ if(gearMenu!=null&&gearMenu.Visible)gearMenu.Close();
+ if(ContextMenuStrip!=null&&ContextMenuStrip.Visible)ContextMenuStrip.Close();
+ }
  ContextMenuStrip gearMenu;
- void ShowSettings(){
+ void EnsureSettings(){
  if(gearMenu==null){
  gearMenu=new ContextMenuStrip();
  using(var opts=Preferences()){
@@ -584,6 +632,10 @@ class Mini:Form{
  StyleMenu(gearMenu);
  gearMenu.Closed+=(o,e)=>{if(!IsDisposed&&!Bounds.Contains(Cursor.Position))Expand(false);};
  FormClosed+=(o,e)=>gearMenu.Dispose();}
+ }
+ void ShowSettings(){
+ EnsureSettings();
+ if(gearMenu.Visible){gearMenu.Close();return;}
  gearMenu.Show(this,new Point(Scaled(197),Scaled(44)));}
  ToolStripMenuItem Preferences(){
  var settings=new ToolStripMenuItem("Ayarlar");
@@ -592,6 +644,9 @@ class Mini:Form{
  settings.DropDownItems.Add(Choices("Tema",new[]{0,1,2,3,4,5},()=>theme,v=>theme=v));
  settings.DropDownItems.Add(new ToolStripSeparator());
  settings.DropDownItems.Add("Varsayılan görünüme dön",null,(o,e)=>{zoom=100;fade=DefaultFade;theme=DefaultTheme;ApplyPrefs();});
+ settings.DropDownItems.Add(new ToolStripSeparator());
+ settings.DropDownItems.Add("Kullanım kılavuzu",null,(o,e)=>Post(ShowGuide));
+ settings.DropDownItems.Add(DismissText,null,(o,e)=>DismissMenus());
  return settings;}
  MouseEventArgs Logical(MouseEventArgs e){return new MouseEventArgs(e.Button,e.Clicks,(int)(e.X*100.0/zoom),(int)(e.Y*100.0/zoom),e.Delta);}
  readonly NotifyIcon rescue=new NotifyIcon();
@@ -603,6 +658,7 @@ class Mini:Form{
  if(game&&m.Msg==0x84){m.Result=new IntPtr(-1);return;}
  base.WndProc(ref m);}
  void ToggleGame(){
+ if(guide!=null&&!guide.IsDisposed)guide.Close();
  game=!game;scrub=false;Capture=false;
  if(game&&panel!=IntPtr.Zero&&IsWindowVisible(panel))ClosePanel(true);
  Expand(false);
