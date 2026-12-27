@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Reflection;
 class UpdateChecks {
@@ -28,7 +28,7 @@ class UpdateChecks {
  string other=id=="SpotifyOverlay"?"YouTubeMusicOverlay":"SpotifyOverlay";
  Check(Run("Verify",File.ReadAllText(Path.Combine(dir,other+".update")),old,null)==null,"wrong product");
  var now=DateTime.UtcNow;
- Check(!(bool)Run("Due",now,now.AddHours(-23))&&(bool)Run("Due",now,now.AddDays(-1)),"daily schedule");
+ Check(!(bool)Run("Due",now,now.AddMinutes(-30))&&(bool)Run("Due",now,now.AddHours(-1)),"periodic schedule");
  try{Run("Limited",new MemoryStream(new byte[20]),10);throw new Exception("size");}
  catch(TargetInvocationException ex){Check(ex.InnerException is InvalidDataException,"size cap");}
  string temp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"))).FullName;

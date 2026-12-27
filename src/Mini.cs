@@ -38,7 +38,7 @@ partial class Mini:Form{
  System.Threading.RegisteredWaitHandle listener=null;
  ui.Shown+=(o,e)=>{
  listener=System.Threading.ThreadPool.RegisterWaitForSingleObject(signal,(state,timedOut)=>ui.Post(ui.ShowWidget),null,-1,false);
- if(!silent){ui.ShowWidget();ui.Post(()=>ui.OpenMusic(true,false,true));}ui.LoadInitialTrack();ui.ScheduleUpdates();ui.Post(()=>UpdateReady(args));};
+ if(!silent){ui.ShowWidget();ui.Post(()=>ui.OpenMusic(true,false,true));}ui.LoadInitialTrack();ui.ScheduleUpdates(silent);ui.Post(()=>UpdateReady(args));};
  try{Application.Run(ui);}finally{if(listener!=null)listener.Unregister(null);}
  }}}
  Mini(){
@@ -899,20 +899,28 @@ partial class Mini:Form{
  Point start;
  bool moved;
  protected override bool ShowWithoutActivation{get{return true;}}
+ static Point ClampHome(Rectangle area,Point p,int expandedWidth,int expandedHeight){
+ int maxX=Math.Max(area.Left,area.Right-expandedWidth);
+ int maxY=Math.Max(area.Top,area.Bottom-expandedHeight);
+ return new Point(Math.Max(area.Left,Math.Min(p.X,maxX)),Math.Max(area.Top,Math.Min(p.Y,maxY)));}
  void Expand(bool open){
- expanded=open;int h=open?96:48;ClientSize=new Size(Scaled(open?316:198),Scaled(h));
+ expanded=open;
+ int w=Scaled(open?316:198),h=Scaled(open?96:48);
  var bounds=Screen.FromPoint(home).WorkingArea;
- home=new Point(Math.Max(bounds.Left,Math.Min(home.X,bounds.Right-Scaled(198))),Math.Max(bounds.Top,Math.Min(home.Y,bounds.Bottom-Scaled(48))));
- Location=open?new Point(Math.Min(home.X,bounds.Right-Width),Math.Min(home.Y,bounds.Bottom-Height)):home;
- clock.Enabled=open&&playing;if(open)UpdateTime();else{scrub=false;DropLayer();}
- RenderGlass();}
- protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);if(game)return;Expand(true);ReadVolume();ReadRating(0);RefreshBarOnHover();}
+ home=ClampHome(bounds,home,Scaled(316),Scaled(96));
+ var next=new Rectangle(home.X,home.Y,w,h);
+ bool resized=Width!=w||Height!=h;
+ if(Bounds!=next)Bounds=next;
+ clock.Enabled=open&&playing;
+ if(open){UpdateTime();if(resized)DropLayer();}else{scrub=false;DropLayer();}
+ if(IsHandleCreated&&Visible)DrawGlass();else RenderGlass();}
+ protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);if(game||expanded)return;Expand(true);ReadVolume();ReadRating(0);RefreshBarOnHover();}
  bool barBusy;
  async void RefreshBarOnHover(){
  if(barBusy||session!=null||waiting!=null||sending||controlling)return;
  barBusy=true;
  try{await ReadPausedBar(false);}finally{barBusy=false;}}
- protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);if(!Capture&&(gearMenu==null||!gearMenu.Visible))Expand(false);}
+ protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);if(Capture||(gearMenu!=null&&gearMenu.Visible)||(expanded&&Bounds.Contains(Cursor.Position)))return;Expand(false);}
  readonly System.Collections.Generic.Queue<int> skips=new System.Collections.Generic.Queue<int>();
  bool sending;
  int flash,flashId;
@@ -971,7 +979,7 @@ partial class Mini:Form{
  }
  }finally{sending=false;}}
  protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);e=Logical(e);if(game)return;drag=e.Location;pressedSong=title;pressedArtist=artist;start=Cursor.Position;moved=false;if(e.Button==MouseButtons.Left&&drag.Y>=48){if(drag.X<36){Skip(-1);return;}if(drag.X>70&&drag.X<102){Skip(1);return;}if(VolumeHit(drag))SetLevel(e.X);else if(drag.X>=226)return;else if(drag.X>=102&&canSeek){scrubSession=session;scrubRevision=revision;scrub=true;PreviewTime(e.X);}}}
- protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=Logical(e);if(game)return;if(scrub&&e.Button==MouseButtons.Left){PreviewTime(e.X);return;}if(e.Button==MouseButtons.Left&&Capture&&VolumeHit(drag)){SetLevel(e.X);return;}if(!fixedPlace&&e.Button==MouseButtons.Left&&drag.Y<48&&drag.X<(SpotifyApp?177:151)&&(moved||Math.Abs(Cursor.Position.X-start.X)>4||Math.Abs(Cursor.Position.Y-start.Y)>4)){moved=true;var area=Screen.FromPoint(Cursor.Position).WorkingArea;Location=new Point(Math.Max(area.Left,Math.Min(area.Right-Width,Left+Scaled(e.X-drag.X))),Math.Max(area.Top,Math.Min(area.Bottom-Height,Top+Scaled(e.Y-drag.Y))));home=Location;}}
+ protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=Logical(e);if(game)return;if(scrub&&e.Button==MouseButtons.Left){PreviewTime(e.X);return;}if(e.Button==MouseButtons.Left&&Capture&&VolumeHit(drag)){SetLevel(e.X);return;}if(!fixedPlace&&e.Button==MouseButtons.Left&&drag.Y<48&&drag.X<(SpotifyApp?177:151)&&(moved||Math.Abs(Cursor.Position.X-start.X)>4||Math.Abs(Cursor.Position.Y-start.Y)>4)){moved=true;var area=Screen.FromPoint(Cursor.Position).WorkingArea;home=ClampHome(area,new Point(Left+Scaled(e.X-drag.X),Top+Scaled(e.Y-drag.Y)),Scaled(316),Scaled(96));Location=home;}}
  static bool CloseHit(Point p){return new Rectangle(279,10,30,30).Contains(p);}
  protected override async void OnMouseUp(MouseEventArgs e){
  base.OnMouseUp(e);bool inside=ClientRectangle.Contains(e.Location);e=Logical(e);if(game)return;if(moved){moved=false;if(!inside)Expand(false);return;}if(scrub&&e.Button==MouseButtons.Left){FinishTime(e.X);if(!inside)Expand(false);return;}if(!inside){Expand(false);return;}if(drag.Y>=48&&drag.X>=102)return;if(e.Button!=MouseButtons.Left)return;

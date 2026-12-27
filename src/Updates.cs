@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -7,7 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Security.Cryptography;
 using System.Windows.Forms;
-[assembly:System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.5.1.0")]
 partial class Mini {
  const string ReleaseKey="<RSAKeyValue><Modulus>0vZMNQwzjkHO0EG6xeH6yZaD8Gd3mpiIOxC5c1XUbTnbYu3u3dOek7CkhWkAsdEj0cFxv5ycTRuMNlhRL2z9lggF9G5n1of7uZOWGvWv11bNGl9GgXqGnDn2Bbs5ouaeA5UHZ+OE8uiSCD63tIgjNE2zw98gYssEKr2ePD2VL4yr19unHt3nmqMYfiwx4C2Wam0RuUaw1GKUUsekPwpGSIYdMa8gz+M1zPrRWKkGS2PHW4iS/Bv6IpIBNMtGNsQjFIwuALUqT2qawKQ1OlpnvuB0xerQ7DdMG9h69xSwSfqkggRM4bk/mDEWZOJED6ppOUKQf7XVZN/nBPY49IxArma3bOx4u3pn4GmhegRgELBQzV/kI3D6xsp/YHL9iy7HxRUyxXJfCvGnDf0yBksz+wvkEFsYW+8U0ISLq5E+DVlYnfSuSIsE/k3y8ikf09sjfjU9qXCiOxk7ui0FYEceVWYSK3BwV5uJAhxjGQxm+1yOCF2EhX1UkbsPs4LtfqPF</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";
  const string Feed="https://github.com/MyMoosh/music-overlay/releases/latest/download/";
@@ -64,33 +64,47 @@ partial class Mini {
  File.Replace(temp,path,backup);
  }else File.Move(temp,path);
  }finally{if(File.Exists(temp))File.Delete(temp);}}
- static bool Due(DateTime now,DateTime last){return now<last||now-last>=TimeSpan.FromDays(1);}
- static void DownloadUpdate(){
- if(!SafeFolder())return;
+ static bool Due(DateTime now,DateTime last){return now<last||now-last>=TimeSpan.FromHours(1);}
+ static bool DownloadUpdate(bool onStartup){
+ if(!SafeFolder())return false;
  var stamp=Path.Combine(InstallDir,"update-check");
- if(!Due(DateTime.UtcNow,File.GetLastWriteTimeUtc(stamp)))return;
+ if(!onStartup&&!Due(DateTime.UtcNow,File.GetLastWriteTimeUtc(stamp)))return false;
  StoreUpdate(stamp,new byte[0],null);
  ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
  var note=Fetch(".update",2048);
  string hash;
- if(Verify(Encoding.ASCII.GetString(note),Current,out hash)==null)return;
+ var target=Verify(Encoding.ASCII.GetString(note),Current,out hash);
+ if(target==null)return false;
+ if(File.Exists(Pending)&&File.Exists(Manifest)){
+  string stagedHash;
+  try{
+   if(Verify(ReadNote(),Current,out stagedHash)==target&&stagedHash==hash){
+    using(var file=File.OpenRead(Pending))if(Digest(Limited(file,8388608))==hash)return true;
+   }
+  }catch{}
+ }
  var data=Fetch(".exe",8388608);
  if(Digest(data)!=hash)throw new InvalidDataException();
  StoreUpdate(Pending,data,null);StoreUpdate(Manifest,note,null);
+ return true;
  }
  static bool GameInFront(){
  var h=GetForegroundWindow();BoundsData r;
  if(h==IntPtr.Zero||h==GetShellWindow()||h==GetDesktopWindow()||IsIconic(h))return false;
  var origin=System.Drawing.Point.Empty;
  return GetClientRect(h,out r)&&ClientToScreen(h,ref origin)&&CoversDisplay(Screen.FromHandle(h).Bounds,origin,r.r,r.b);}
- async void ScheduleUpdates(){
+ async void ScheduleUpdates(bool silent=false){
  if(!AtPath(Installed))return;
- await Task.Delay(15000);
+ await Task.Delay(3000);
+ bool startup=true;
  while(!IsDisposed){
  try{
  if(game||GameInFront()){await Task.Delay(60000);continue;}
- await Task.Run((Action)DownloadUpdate);
- }catch(Exception ex){LogMedia("update-check",ex);}
+ bool checkNow=startup;
+ bool ready=await Task.Run(()=>DownloadUpdate(checkNow));
+ startup=false;
+ if(ready&&!IsDisposed&&!game&&!GameInFront()&&StartUpdate(silent)){Close();return;}
+ }catch(Exception ex){LogMedia("update-check",ex);startup=false;}
  await Task.Delay(3600000);
  }}
  static Process LaunchUpdate(string exe,string args){

@@ -66,6 +66,17 @@ foreach($spotify in @($false,$true)){
  Assert-MediaCheck ($vh.Invoke($null,@([Drawing.Point]::new(300,76)))) "$exe intentional volume maximum"
  Assert-MediaCheck (!$source.Contains('SendKeys.SendWait(')) "$exe avoids racy SendKeys"
  Assert-MediaCheck ($source.Contains('SendCtrlKey(') -and $source.Contains('IsPlayerMuted(')) "$exe guards search against muting"
+ $clamp=$type.GetMethod("ClampHome",$flags)
+ foreach($area in [Drawing.Rectangle]::new(0,0,1920,1040),[Drawing.Rectangle]::new(-1920,0,1920,1040)){
+   foreach($z in 75,100,130,150){
+     $ew=[int][Math]::Round(316*$z/100.0); $eh=[int][Math]::Round(96*$z/100.0)
+     foreach($corner in [Drawing.Point]::new($area.Left-20,$area.Top-20),[Drawing.Point]::new($area.Right-10,$area.Top),[Drawing.Point]::new($area.Left,$area.Bottom-10),[Drawing.Point]::new($area.Right-10,$area.Bottom-10)){
+       $pos=$clamp.Invoke($null,@($area,$corner,$ew,$eh))
+       $expandedRect=[Drawing.Rectangle]::new($pos.X,$pos.Y,$ew,$eh)
+       Assert-MediaCheck ($area.Contains($expandedRect)) "$exe corner clamp $z% ($($corner.X),$($corner.Y))"
+     }
+   }
+ }
  if(!$spotify){
   Assert-MediaCheck (!$source.Contains('"^0"')) "no zoom reset shortcut"
   $titleClass=$type.GetMethod("TitleClass",$flags)
