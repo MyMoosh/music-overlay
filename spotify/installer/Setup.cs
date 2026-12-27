@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 
 [assembly: System.Reflection.AssemblyProduct("Spotify Overlay")]
-internal static class SafeInstall {
+internal static partial class SafeInstall {
     static void CheckPath(string path) {
         for (; path != null; path = Path.GetDirectoryName(path)) {
             try {
@@ -61,11 +61,12 @@ class Setup:Form{
  const string previousName="SpotifyMini";
  const string previousShortcut="Spotify Mini.lnk";
  static string PreviousDir {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs",previousName);}}
- static bool OwnsLegacyLink(string path){
+ static bool OwnsLegacyLink(string path){return OwnsLink(path,Path.Combine(PreviousDir,previousName+".exe"));}
+ static bool OwnsLink(string path,string target){
  if(!File.Exists(path)||(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)return false;
  dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
  dynamic link=shell.CreateShortcut(path);
- return String.Equals((string)link.TargetPath,Path.Combine(PreviousDir,previousName+".exe"),StringComparison.OrdinalIgnoreCase);
+ return String.Equals((string)link.TargetPath,target,StringComparison.OrdinalIgnoreCase);
  }
  static void ImportAppearance(string dir){
  string source=Path.Combine(PreviousDir,"appearance.txt"),dest=Path.Combine(dir,"appearance.txt");
@@ -150,16 +151,20 @@ class Setup:Form{
  string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","SpotifyOverlay");
  string exe=Path.Combine(dir,"SpotifyOverlay.exe");
  string iconPath=InstallIcon(dir);
+ bool replacing=File.Exists(exe);
  SafeInstall.Package(exe);
  ImportAppearance(dir);
+ SafeInstall.Cleanup(dir,PreviousDir,previousName,iconPath,replacing);
  dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
  foreach(var folder in new[]{Environment.SpecialFolder.Programs,Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolder.Startup}){
  bool boot=folder==Environment.SpecialFolder.Startup;
  string previous=Path.Combine(Environment.GetFolderPath(folder),previousShortcut);
+ string link=Path.Combine(Environment.GetFolderPath(folder),"Spotify Overlay.lnk");
  if((boot&&!start.Checked)||(folder==Environment.SpecialFolder.DesktopDirectory&&!desktop.Checked)){
  if(OwnsLegacyLink(previous))File.Delete(previous);
+ if(OwnsLink(link,exe))File.Delete(link);
  continue;}
- string link=Path.Combine(Environment.GetFolderPath(folder),"Spotify Overlay.lnk");
+
  dynamic l=shell.CreateShortcut(link);
  if(File.Exists(link)&&!String.Equals((string)l.TargetPath,exe,StringComparison.OrdinalIgnoreCase))continue;
  l.TargetPath=exe;l.Arguments=boot?"--background":"";l.WorkingDirectory=dir;l.IconLocation=iconPath+",0";l.Save();if(OwnsLegacyLink(previous))File.Delete(previous);SHChangeNotify(0x2000,5,link,IntPtr.Zero);}

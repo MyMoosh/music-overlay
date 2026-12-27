@@ -18,12 +18,12 @@ jobs:
         run: |
           .\build.ps1
           .\spotify\build.ps1
-          Get-Content spotify/bin/SHA256SUMS.txt | Add-Content bin/SHA256SUMS.txt -Encoding ascii
-      - name: Publish versioned assets
+          .\tests\compat.ps1
+      - name: Prepare draft for locally signed release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
           if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid version' }
-          gh release create $tag bin/YouTubeMusicOverlay-Setup.exe spotify/bin/SpotifyOverlay-Setup.exe bin/SHA256SUMS.txt --verify-tag --title "Music Overlay – Spotify & YouTube Music $tag" --notes-file "docs/$tag.md"
+          gh release create $tag --draft --verify-tag --title "Music Overlay – Spotify & YouTube Music $tag" --notes-file "docs/$tag.md"

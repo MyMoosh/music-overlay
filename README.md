@@ -67,7 +67,9 @@ Her iki uygulamada da **Alt + K** oyun kilidini açar ve kapatır. Kısayol kull
 
 ## Güncelleme ve kaldırma
 
-Müzik penceresini sağ tık menüsünden görev çubuğuna geri getir ve widget’ı kapat. Güncellemek için ilgili kurucuyu yeniden çalıştır. Kaldırmak için aşağıdaki ilgili klasörü ve uygulamanın masaüstü, Başlat menüsü ve varsa `shell:startup` kısayollarını sil. Klasörü silmek görünüm ayarlarını da kaldırır.
+1.4.0 öncesi sürümler için kurucuyu bir kez daha çalıştır. 1.4.0 ve sonrasında kurulu widget günde bir kez GitHub üzerinden kendi güncellemesini kontrol eder. Oyun kilidi açıkken veya ön planda tam ekran bir pencere varken kontrolü erteler. İmzalı yeni sürümü arka planda indirir ve sonraki uygun açılışta uygular. Ayarlar korunur. [Yayın ve doğrulama adımları](docs/updates.md)
+
+Kaldırmak için müzik penceresini sağ tık menüsünden görev çubuğuna geri getir ve widget’ı kapat. Ardından aşağıdaki ilgili klasörü ve uygulamanın masaüstü, Başlat menüsü ve varsa `shell:startup` kısayollarını sil. Klasörü silmek görünüm ayarlarını da kaldırır.
 
 | Widget | Kurulum klasörü | Kaynak | Derleme |
 | --- | --- | --- | --- |

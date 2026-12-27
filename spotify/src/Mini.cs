@@ -9,7 +9,9 @@ using System.IO;
 using Windows.Media.Control;
 using S=Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
 [assembly: System.Reflection.AssemblyProduct("Spotify Overlay")]
-class Mini:Form{
+partial class Mini:Form{
+ const bool SpotifyApp=true;
+ const string ApplicationName="SpotifyOverlay";
  static System.Threading.Tasks.Task<T> RunOp<T>(Windows.Foundation.IAsyncOperation<T> op){
  var t=new System.Threading.Tasks.TaskCompletionSource<T>();
  op.Completed=(x,y)=>{try{t.SetResult(x.GetResults());}catch(Exception ex){t.TrySetException(ex);}};
@@ -25,16 +27,18 @@ class Mini:Form{
  [DllImport("user32.dll")]static extern bool SetProcessDPIAware();
  [STAThread] static void Main(string[] args){
  SetProcessDPIAware();
+ if(args.Length>0&&args[0]=="--apply-update"){ApplyUpdate(args);return;}
  bool first, silent=Array.IndexOf(args,"--background")>=0;
  using(var signal=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,"Local\\SpotifyOverlay.OpenMusic.26"))
  using(var m=new System.Threading.Mutex(true,"Local\\SpotifyOverlay.Widget.1",out first)){
  if(!first){if(!silent)signal.Set();return;}
+ if(Array.IndexOf(args,"--skip-update")<0&&StartUpdate(silent))return;
  Application.EnableVisualStyles();
  using(var ui=new Mini()){
  System.Threading.RegisteredWaitHandle listener=null;
  ui.Shown+=(o,e)=>{
  listener=System.Threading.ThreadPool.RegisterWaitForSingleObject(signal,(state,timedOut)=>ui.Post(ui.ShowWidget),null,-1,false);
- if(!silent)ui.ShowWidget();ui.LoadInitialTrack();};
+ if(!silent)ui.ShowWidget();ui.LoadInitialTrack();ui.ScheduleUpdates();ui.Post(()=>UpdateReady(args));};
  try{Application.Run(ui);}finally{if(listener!=null)listener.Unregister(null);}
  }}}
  Mini(){
@@ -42,7 +46,7 @@ class Mini:Form{
  Text="Spotify Overlay";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;DoubleBuffered=true;StartPosition=FormStartPosition.Manual;
  BackColor=Color.FromArgb(27,26,33);TopMost=true;ClientSize=new Size(198,48);
  LoadPrefs();home=CenterHome();Location=home;FormClosing+=(o,e)=>ClosePanel(false);
- clock.Tick+=(o,e)=>{if(!scrub){UpdateTime();RenderGlass();}};FormClosed+=(o,e)=>{clock.Dispose();DropLayer();if(cover!=null)cover.Dispose();};Expand(false);
+ clock.Tick+=(o,e)=>{if(!scrub){UpdateTime();RenderGlass();}};FormClosed+=(o,e)=>{DisconnectMedia();clock.Dispose();DropLayer();if(cover!=null)cover.Dispose();};Expand(false);
  var menu=new ContextMenuStrip();menu.Items.Add("Müzik penceresini aç / gizle",null,(o,e)=>OpenMusic());
  var pin=new ToolStripMenuItem("Her zaman üstte"){CheckOnClick=true,Checked=true};pin.CheckedChanged+=(o,e)=>TopMost=pin.Checked;menu.Items.Add(pin);
  menu.Items.Add("Widget'ı kapat",null,(o,e)=>Close());ContextMenuStrip=menu; menu.Items.Insert(1,new ToolStripMenuItem("Görev çubuğuna geri getir",null,(o,e)=>{ClosePanel(false);var h=Locate();if(h!=IntPtr.Zero&&!IsWindowVisible(h))ShowWindow(h,7);}));
@@ -55,7 +59,7 @@ class Mini:Form{
  FormClosed+=(o,e)=>{keysReady=false;if(registered)UnregisterHotKey(Handle,73);keyCheck.Dispose();rescue.Dispose();};
  Shown+=async(o,e)=>{keysReady=true;BindKeys();
 
- RenderGlass();try{manager=await RunOp(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());manager.SessionsChanged+=(x,y)=>Post(SelectMusic);manager.CurrentSessionChanged+=(x,y)=>Post(SelectMusic);SelectMusic();}catch{Text="Media error";artist="Medya erişimi yok";RenderGlass();}};
+ RenderGlass();await ConnectMedia();};
  }
  void Post(Action a){try{BeginInvoke(a);}catch{}}
  bool controlling;
@@ -103,19 +107,6 @@ class Mini:Form{
  if(!IsDisposed&&manager!=null&&session==null)SelectMusic();
  }
  }finally{controlling=false;}}
- void SelectMusic(){
- try{
- S next=null;int n=0;
- foreach(var s in manager.GetSessions()){
- string id=s.SourceAppUserModelId.ToLowerInvariant();
- if(id=="spotify"||id=="spotify.exe"||id.StartsWith("spotifypc.")||id.StartsWith("spotifyab.spotifymusic_")||id.EndsWith(@"\spotify.exe")){next=s;n=1;break;}
-
- }if(n!=1)next=null;
- if(session!=null){session.MediaPropertiesChanged-=Info;session.PlaybackInfoChanged-=State;}
- session=next;
- if(session!=null){session.MediaPropertiesChanged+=Info;session.PlaybackInfoChanged+=State;}
- RefreshSong();Playback();
- }catch{}}
  void Info(S s,MediaPropertiesChangedEventArgs a){Post(RefreshSong);}
  void State(S s,PlaybackInfoChangedEventArgs a){Post(()=>{Playback();if(source.Length==0||source=="PLAYER")RefreshSong();});}
  void Playback(){if(session==null&&source.Length>0)return;try{playing=session!=null&&session.GetPlaybackInfo().PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;clock.Enabled=expanded&&playing;if(expanded&&!scrub)UpdateTime();RenderGlass();}catch{}}
@@ -139,9 +130,10 @@ class Mini:Form{
  int i=++revision;
  if(session==null){if(source.Length>0)HoldTrack();return;}
  ResumeTrack();
- try{var data=await RunOp(session.TryGetMediaPropertiesAsync());if(i!=revision||IsDisposed)return;
+ try{var data=await ReadMetadata(i);if(i!=revision||IsDisposed)return;
  if(data==null||string.IsNullOrWhiteSpace(data.Title))return;
  source="SPOTIFY";
+ if(cover!=null&&(title!=data.Title||artist!=data.Artist)){cover.Dispose();cover=null;}
  title=data.Title;artist=data.Artist;Text=title+" / "+artist;RenderGlass();
  for(int attempt=0;attempt<4;attempt++){
  if(attempt>0){
@@ -149,21 +141,9 @@ class Mini:Form{
  if(i!=revision||IsDisposed||session==null)return;
  data=await RunOp(session.TryGetMediaPropertiesAsync());
  if(i!=revision||IsDisposed||data==null||data.Title!=title||data.Artist!=artist)return;}
- if(data.Thumbnail==null)continue;
- try{
- using(var stream=await RunOp(data.Thumbnail.OpenReadAsync()))
- using(var reader=new Windows.Storage.Streams.DataReader(stream)){
- if(i!=revision||IsDisposed)return;
- if(stream.Size==0||stream.Size>5000000)continue;
- var bytes=new byte[(int)await RunOp(reader.LoadAsync((uint)stream.Size))];
- if(i!=revision||IsDisposed)return;
- reader.ReadBytes(bytes);
- using(var st=new MemoryStream(bytes))using(var img=Image.FromStream(st)){
- if(ApplyCover(new Bitmap(img,96,96))){RenderGlass();return;}}}
- }catch{if(i!=revision||IsDisposed)return;}
+ if(await TryCover(data,i)||i!=revision||IsDisposed)return;
  }
- if(i==revision&&!IsDisposed&&cover!=null){cover.Dispose();cover=null;RenderGlass();}
- }catch{}}
+ }catch(Exception ex){LogMedia("refresh",ex);}}
  bool ApplyCover(Bitmap candidate){
 
  var old=cover;cover=candidate;if(old!=null)old.Dispose();return true;}
@@ -324,7 +304,7 @@ class Mini:Form{
  foreach(AutomationElement input in root.FindAll(TreeScope.Descendants,field)){
  if(input.Current.IsOffscreen||!input.Current.IsEnabled||!input.Current.IsKeyboardFocusable)continue;
  string name=input.Current.Name??"";
- if(input.Current.ClassName=="OmniboxViewViews"||!(name=="What do you want to play?"||name.StartsWith("Ne dinlemek")||name=="Search"||name=="Ara"||name.StartsWith("Ne çalmak")))continue;
+ if(input.Current.ClassName=="OmniboxViewViews"||!(name=="What do you want to play?"||name.StartsWith("Ne dinlemek")||name=="Search"||name=="Ara"||name=="Buscar"||name=="Suchen"||name=="Rechercher"||name=="Cerca"||input.Current.AutomationId=="search-input"||name.StartsWith("Ne çalmak")))continue;
  if(GetForegroundWindow()!=h)return 0;
  if(!input.Current.HasKeyboardFocus)input.SetFocus();
  if(input.Current.HasKeyboardFocus)return 2;
@@ -332,7 +312,7 @@ class Mini:Form{
  if(invoked||GetForegroundWindow()!=h)return 0;
  var trigger=new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
  new OrCondition(new PropertyCondition(AutomationElement.NameProperty,"Aramayı başlat"),
- new PropertyCondition(AutomationElement.NameProperty,"Start search"),new PropertyCondition(AutomationElement.NameProperty,"Search"),new PropertyCondition(AutomationElement.NameProperty,"Ara")));
+ new PropertyCondition(AutomationElement.NameProperty,"Suchen"),new PropertyCondition(AutomationElement.NameProperty,"Buscar"),new PropertyCondition(AutomationElement.NameProperty,"Rechercher"),new PropertyCondition(AutomationElement.NameProperty,"Cerca"),new PropertyCondition(AutomationElement.NameProperty,"Start search"),new PropertyCondition(AutomationElement.NameProperty,"Search"),new PropertyCondition(AutomationElement.NameProperty,"Ara")));
  foreach(AutomationElement item in root.FindAll(TreeScope.Descendants,trigger)){
  object action;
  if(!item.Current.IsOffscreen&&item.Current.IsEnabled&&item.TryGetCurrentPattern(InvokePattern.Pattern,out action)&&GetForegroundWindow()==h){
@@ -534,7 +514,7 @@ class Mini:Form{
  }return bmp;}
  class Frost:ToolStripRenderer{
  public static string Glyph(string t){string icon=null;
- if(t=="Kullanım kılavuzu")icon="\uE897";else if(t.StartsWith("Konumu"))icon="\uE718";else if(t.StartsWith("Oyun"))icon="\uE72E";
+ if(t=="Bağlantı tanılama")icon="\uE9D9";else if(t=="Kullanım kılavuzu")icon="\uE897";else if(t.StartsWith("Konumu"))icon="\uE718";else if(t.StartsWith("Oyun"))icon="\uE72E";
  else if(t=="Ayarlar")icon="\uE713";else if(t.StartsWith("Müzik penceresini"))icon="\uE8A7";
  else if(t.StartsWith("Görev"))icon="\uE73F";else if(t.StartsWith("Her zaman"))icon="\uE74A";
  else if(t==DismissText||t=="Widget'ı kapat")icon="\uE711";else if(t=="Boyut")icon="\uE8A3";
@@ -577,6 +557,8 @@ class Mini:Form{
  var g=e.Graphics;var r=e.ArrowRectangle;int x=r.Left+r.Width/2-2,y=r.Top+r.Height/2;g.SmoothingMode=SmoothingMode.AntiAlias;
  using(var p=new Pen(A(220,0xe3efff),1.6f)){p.LineJoin=LineJoin.Round;g.DrawLines(p,new[]{new Point(x-2,y-4),new Point(x+2,y),new Point(x-2,y+4)});}}
  }
+ static int ReadDiagnosticVolume(){return SpotifyLevel.Access(-1);}
+ System.Threading.Tasks.Task TryFallbackTrack(){return System.Threading.Tasks.Task.FromResult(false);}
  Form guide;
  void ShowGuide(){
  if(guide!=null&&!guide.IsDisposed){guide.Activate();return;}
@@ -646,6 +628,7 @@ class Mini:Form{
  settings.DropDownItems.Add(new ToolStripSeparator());
  settings.DropDownItems.Add("Varsayılan görünüme dön",null,(o,e)=>{zoom=100;fade=DefaultFade;theme=DefaultTheme;ApplyPrefs();});
  settings.DropDownItems.Add(new ToolStripSeparator());
+ settings.DropDownItems.Add("Bağlantı tanılama",null,(o,e)=>Post(ShowDiagnostics));
  settings.DropDownItems.Add("Kullanım kılavuzu",null,(o,e)=>Post(ShowGuide));
  settings.DropDownItems.Add(DismissText,null,(o,e)=>DismissMenus());
  return settings;}
@@ -659,6 +642,7 @@ class Mini:Form{
  if(game&&m.Msg==0x84){m.Result=new IntPtr(-1);return;}
  base.WndProc(ref m);}
  void ToggleGame(){
+ if(diagnostics!=null&&!diagnostics.IsDisposed)diagnostics.Close();
  if(guide!=null&&!guide.IsDisposed)guide.Close();
  game=!game;scrub=false;Capture=false;
  if(game&&panel!=IntPtr.Zero&&IsWindowVisible(panel))ClosePanel(true);
@@ -712,7 +696,7 @@ class Mini:Form{
  await System.Threading.Tasks.Task.Delay(145);
  if(id==flashId&&!IsDisposed){flash=0;RenderGlass();}}
  async void Skip(int direction){
- if(session==null&&waiting==null){OpenMusic();return;}
+ if(session==null&&manager!=null)SelectMusic();
  skips.Enqueue(direction);
  if(sending){FlashSkip(direction);return;}
  sending=true;

@@ -1,0 +1,72 @@
+﻿# Run with Windows PowerShell after building both applications.
+$ErrorActionPreference="Stop"
+Add-Type -AssemblyName System.Drawing
+$flags=[Reflection.BindingFlags]"NonPublic,Static"
+function Assert-MediaCheck($result,$label){
+ if(!$result){throw $label}
+ Write-Output "PASS $label"
+}
+foreach($spotify in @($false,$true)){
+ $folder=if($spotify){"spotify/"}else{""}
+ $exe=if($spotify){"SpotifyOverlay"}else{"YouTubeMusicOverlay"}
+ $file=Join-Path $PSScriptRoot "../$($folder)bin/$exe.exe"
+ $type=[Reflection.Assembly]::LoadFile((Resolve-Path $file).Path).GetType("Mini")
+ $fit=$type.GetMethod("FitPanel",$flags)
+ foreach($percent in 100,125,150,175){
+   foreach($area in [Drawing.Rectangle]::new(0,0,1366,728),[Drawing.Rectangle]::new(-1920,0,1920,1040)){
+     $widget=[Drawing.Rectangle]::new($area.Right-198,$area.Bottom-48,198,48)
+     $panel=$fit.Invoke($null,@($area,$widget,[int](480*$percent/100),[int](478*$percent/100)))
+     Assert-MediaCheck ($area.Contains($panel)) "$exe panel bounds $percent% screen $($area.Width)"
+   }
+ }
+ $track=$type.GetMethod("TrackStatus",$flags)
+ Assert-MediaCheck ($track.Invoke($null,@($false,$true,$true,$false)) -eq "Oynatıcı çubuğundan") "$exe fallback"
+ Assert-MediaCheck ($track.Invoke($null,@($false,$true,$false,$true)) -eq "Son bilgi beklemede") "$exe stale status"
+ Assert-MediaCheck ($track.Invoke($null,@($true,$false,$false,$false)) -eq "Bilgi alınamadı") "$exe empty session"
+ $report=$type.GetMethod("ReportText",$flags).Invoke($null,@("1.4.1",[string[]]@("Ses","Oturum"),[string[]]@("Var","Yok")))
+ Assert-MediaCheck ($report -eq "1.4.1`r`nSes — Var`r`nOturum — Yok") "$exe report fields"
+ $match=$type.GetMethod("MatchesApp",$flags)
+ foreach($id in @("Chrome","msedge.exe","OtherPlayer","")){
+  Assert-MediaCheck (!$match.Invoke($null,@($id,$spotify))) "$exe ignores [$id]"
+ }
+ foreach($id in @("Spotify.exe","SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify","C:\Apps\Spotify.exe","SpotifyPC.Desktop")){
+  Assert-MediaCheck ($match.Invoke($null,@($id,$spotify)) -eq $spotify) "$exe Spotify identity $id"
+ }
+ foreach($id in @("Chrome.Profile 2._crx_cinhimbnkkaeohfgghhklpknlkffjgod","YouTube Music","YouTubeMusic")){
+  Assert-MediaCheck ($match.Invoke($null,@($id,$spotify)) -ne $spotify) "$exe YouTube identity $id"
+ }
+ $rank=$type.GetMethod("Priority",$flags)
+ Assert-MediaCheck ($rank.Invoke($null,@($true,$false)) -gt $rank.Invoke($null,@($false,$true))) "$exe active before paused"
+ Assert-MediaCheck ($rank.Invoke($null,@($true,$true)) -gt $rank.Invoke($null,@($true,$false))) "$exe stable tie"
+ $source=Get-Content (Join-Path $PSScriptRoot "../$($folder)src/Mini.cs") -Raw
+ $skip=$source.Split(@("async void Skip(int direction)"),[StringSplitOptions]::None)[1].Split(@("protected override void OnMouseDown"),[StringSplitOptions]::None)[0]
+ Assert-MediaCheck ($skip.Contains("TrySkipNextAsync") -and !$skip.Contains("OpenMusic(")) "$exe skip never explicitly launches"
+ $b=New-Object Drawing.Bitmap 120,120
+ foreach($fmt in @([Drawing.Imaging.ImageFormat]::Jpeg,[Drawing.Imaging.ImageFormat]::Png)){
+  $stream=New-Object IO.MemoryStream
+  $b.Save($stream,$fmt)
+  $img=$type.GetMethod("DecodeCover",$flags).Invoke($null,(,$stream.ToArray()))
+  Assert-MediaCheck ($img.Width -eq 96 -and $img.Height -eq 96) "$exe $fmt"
+  $img.Dispose()
+  $stream.Dispose()
+ }
+ $b.Dispose()
+ if(!$spotify){
+  $titleClass=$type.GetMethod("TitleClass",$flags)
+  Assert-MediaCheck ($titleClass.Invoke($null,@("ytmusic-player-bar title extra"))) "reordered player classes"
+  Assert-MediaCheck (!$titleClass.Invoke($null,@("subtitle style-scope ytmusic-player-bar"))) "ignore subtitle"
+  Assert-MediaCheck (!$titleClass.Invoke($null,@("title style-scope playlist"))) "ignore playlist"
+  $refresh=$type.GetMethod("NeedsRefresh",$flags)
+  Assert-MediaCheck ($refresh.Invoke($null,@("CHROME","A","X","B","X"))) "missed track event"
+  Assert-MediaCheck ($refresh.Invoke($null,@("CHROME","A","X","A","Y"))) "artist changed"
+  Assert-MediaCheck (!$refresh.Invoke($null,@("CHROME","A","X","A","X"))) "skip unchanged"
+  Assert-MediaCheck ($refresh.Invoke($null,@("PLAYER","A","X","A","X"))) "metadata restored"
+  $button=$type.GetMethod("SkipButton",$flags)
+  Assert-MediaCheck ($button.Invoke($null,@("","next-button style-scope ytmusic-player-bar","",1))) "language independent next"
+  Assert-MediaCheck (!$button.Invoke($null,@("","carousel","Next",1))) "ignore carousel"
+  Assert-MediaCheck ($button.Invoke($null,@("","ytmusic-player-bar","Anterior",-1))) "Spanish previous"
+  Assert-MediaCheck ($type.GetMethod("IsPlayLabel",$flags).Invoke($null,@("Abspielen"))) "German play"
+  $same=$type.GetMethod("SameTrack",$flags)
+  Assert-MediaCheck (!$same.Invoke($null,@("Song","A","Song","B"))) "ignore different artist"
+ }
+}

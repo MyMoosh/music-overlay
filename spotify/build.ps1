@@ -14,14 +14,14 @@ foreach ($name in @('Windows.Media','Windows.Foundation','Windows.Storage')) {
     $refs += "/r:$file"
 }
 $out = Join-Path $dest 'SpotifyOverlay.exe'
-$refs += @("/r:$framework\WPF\UIAutomationClient.dll","/r:$framework\WPF\UIAutomationTypes.dll","/r:$framework\WPF\WindowsBase.dll")
-& $csc /nologo /target:winexe /optimize+ "/win32icon:$PSScriptRoot\assets\SpotifyOverlay.ico" "/out:$out" $refs (Join-Path $PSScriptRoot 'src\Mini.cs') (Join-Path $PSScriptRoot 'src\Volume.cs') (Join-Path $PSScriptRoot 'src\MusicLaunch.cs')
+$refs += @("/r:$framework\WPF\PresentationCore.dll","/r:$framework\WPF\UIAutomationClient.dll","/r:$framework\WPF\UIAutomationTypes.dll","/r:$framework\WPF\WindowsBase.dll")
+& $csc /nologo /target:winexe /r:System.Xaml.dll /optimize+ "/win32icon:$PSScriptRoot\assets\SpotifyOverlay.ico" "/out:$out" $refs (Join-Path $PSScriptRoot '..\src\MediaCompat.cs') (Join-Path $PSScriptRoot '..\src\Diagnostics.cs') (Join-Path $PSScriptRoot '..\src\Updates.cs') (Join-Path $PSScriptRoot 'src\Mini.cs') (Join-Path $PSScriptRoot 'src\Volume.cs') (Join-Path $PSScriptRoot 'src\MusicLaunch.cs')
 if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)" }
 Get-Item -LiteralPath $out | Select-Object FullName,Length
 $digestFile = Join-Path $dest 'Mini.sha256'
 Set-Content -LiteralPath $digestFile -Value (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash -Encoding ascii
 $installer = Join-Path $dest 'SpotifyOverlay-Setup.exe'
-& $csc /nologo /target:winexe /optimize+ "/win32icon:$PSScriptRoot\assets\SpotifyOverlay.ico" "/resource:$out,Mini" "/resource:$PSScriptRoot\assets\SpotifyOverlay.ico,WidgetIcon" "/resource:$digestFile,Mini.sha256" "/out:$installer" $refs (Join-Path $PSScriptRoot 'installer\Setup.cs') (Join-Path $PSScriptRoot 'src\MusicLaunch.cs')
+& $csc /nologo /target:winexe /r:System.Xaml.dll /optimize+ "/win32icon:$PSScriptRoot\assets\SpotifyOverlay.ico" "/resource:$out,Mini" "/resource:$PSScriptRoot\assets\SpotifyOverlay.ico,WidgetIcon" "/resource:$digestFile,Mini.sha256" "/out:$installer" $refs (Join-Path $PSScriptRoot '..\installer\Cleanup.cs') (Join-Path $PSScriptRoot 'installer\Setup.cs') (Join-Path $PSScriptRoot 'src\MusicLaunch.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
 $bundle = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($installer))
 $stream = $bundle.GetManifestResourceStream('Mini')

@@ -31,7 +31,9 @@ internal static class MusicLaunch {
         foreach (string path in profiles) {
             string profile = Path.GetFileName(path);
             if (!Regex.IsMatch(profile, @"\A(Default|Profile [0-9]{1,9})\z")) continue;
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+            try {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+            } catch (IOException) { continue; } catch (UnauthorizedAccessException) { continue; }
             if (!Directory.Exists(Path.Combine(path, "Web Applications", "_crx_" + AppId))) continue;
             return new ProcessStartInfo(proxy, "--profile-directory=\"" + profile + "\" --app-id=" + AppId) {
                 UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(proxy)
