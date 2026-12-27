@@ -30,8 +30,8 @@ class Mini:Form{
  using(var ui=new Mini()){
  System.Threading.RegisteredWaitHandle listener=null;
  ui.Shown+=(o,e)=>{
- listener=System.Threading.ThreadPool.RegisterWaitForSingleObject(signal,(state,timedOut)=>ui.Post(()=>ui.OpenMusic(true)),null,-1,false);
- if(!silent)ui.OpenMusic(true);};
+ listener=System.Threading.ThreadPool.RegisterWaitForSingleObject(signal,(state,timedOut)=>ui.Post(ui.ShowWidget),null,-1,false);
+ if(!silent)ui.ShowWidget();ui.LoadInitialTrack();};
  try{Application.Run(ui);}finally{if(listener!=null)listener.Unregister(null);}
  }}}
  Mini(){
@@ -59,6 +59,47 @@ class Mini:Form{
  RenderGlass();try{manager=await RunOp(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());manager.SessionsChanged+=(x,y)=>Post(SelectMusic);manager.CurrentSessionChanged+=(x,y)=>Post(SelectMusic);SelectMusic();}catch{Text="Media error";artist="Medya erişimi yok";RenderGlass();}};
  }
  void Post(Action a){try{BeginInvoke(a);}catch{}}
+ bool controlling;
+ void ShowWidget(){
+ if(IsDisposed||!IsHandleCreated)return;
+ if(!Visible)Show();
+ // Raise the widget without activating the player or taking keyboard focus.
+ SetWindowPos(Handle,TopMost?new IntPtr(-1):IntPtr.Zero,0,0,0,0,0x13);
+ }
+ async void LoadInitialTrack(){
+ foreach(int ms in new[]{0,250,500,900,1500,2200,3000,4000}){
+ await System.Threading.Tasks.Task.Delay(ms);
+ if(IsDisposed||source.Length>0)return;
+ if(manager!=null)SelectMusic();
+
+ }}
+ async System.Threading.Tasks.Task ControlTrack(){
+ if(controlling)return;
+ controlling=true;
+ bool pause=playing && session!=null;
+ try{
+ for(int attempt=0;attempt<24&&!IsDisposed&&!game;attempt++){
+ var target=session;
+ if(target!=null){
+ try{
+ var info=target.GetPlaybackInfo();
+ bool active=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+ if(pause!=active){Playback();return;}
+ bool ok;
+ if(pause&&info.Controls.IsPauseEnabled)ok=await RunOp(target.TryPauseAsync());
+ else if(!pause&&info.Controls.IsPlayEnabled)ok=await RunOp(target.TryPlayAsync());
+ else if(info.Controls.IsPlayPauseToggleEnabled)ok=await RunOp(target.TryTogglePlayPauseAsync());
+ else ok=false;
+ if(ok){if(!IsDisposed)Playback();return;}
+ }catch{}
+ }
+ if(pause)return;
+
+ if(attempt==0&&Locate()==IntPtr.Zero&&!busy)OpenMusic(true);
+ await System.Threading.Tasks.Task.Delay(300);
+ if(!IsDisposed&&manager!=null&&session==null)SelectMusic();
+ }
+ }finally{controlling=false;}}
  void SelectMusic(){
  try{
  S next=null;int n=0;
@@ -73,7 +114,7 @@ class Mini:Form{
  RefreshSong();Playback();
  }catch{}}
  void Info(S s,MediaPropertiesChangedEventArgs a){Post(RefreshSong);}
- void State(S s,PlaybackInfoChangedEventArgs a){Post(Playback);}
+ void State(S s,PlaybackInfoChangedEventArgs a){Post(()=>{Playback();if(source.Length==0||source=="PLAYER")RefreshSong();});}
  void Playback(){if(session==null&&source.Length>0)return;try{playing=session!=null&&session.GetPlaybackInfo().PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;clock.Enabled=expanded&&playing;if(expanded&&!scrub)UpdateTime();RenderGlass();}catch{}}
  System.Threading.Tasks.TaskCompletionSource<S> waiting;
  async void HoldTrack(){
@@ -335,7 +376,8 @@ class Mini:Form{
  if(native)held=true;
  lastPress=stamp;havePress=true;ToggleGame();}
  Point home;
- int zoom=100,fade=22,theme=0;
+ const int DefaultFade=10,DefaultTheme=3;
+ int zoom=100,fade=DefaultFade,theme=DefaultTheme;
  readonly int[] scales={75,85,100,115,130,150};
  readonly int[] fades={0,10,22,35,50,65,80};
  readonly string[] themes={"Liquid Glass","Gece","Okyanus","Mor kristal","Gül","Zümrüt"};
@@ -366,7 +408,7 @@ class Mini:Form{
  try{int flags=GetWindowLong(popup.Handle,-20);
  if((flags&0x80000)==0)SetWindowLong(popup.Handle,-20,flags|0x80000);
  using(var image=MenuImage(popup)){
- if(!Present(popup.Handle,popup.Location,image,IdleOpacity))SetWindowLong(popup.Handle,-20,flags&~0x80000);}
+ if(!Present(popup.Handle,popup.Location,image,255))SetWindowLong(popup.Handle,-20,flags&~0x80000);}
  }finally{drawing=false;}};
  popup.Opened+=(o,e)=>refresh();
  popup.Paint+=(o,e)=>refresh();
@@ -390,12 +432,15 @@ class Mini:Form{
  using(var g=Graphics.FromImage(big)){
  g.ScaleTransform(2,2);g.SmoothingMode=SmoothingMode.AntiAlias;
  g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
- Lens(g,1,1,w-2,h-2,18,IdleGlass);
+ // Keep menu text legible independently of the idle widget opacity.
+ using(var panelPath=Round(1,1,w-2,h-2,18))
+ using(var baseFill=new SolidBrush(A(228,0x0d0e19)))g.FillPath(baseFill,panelPath);
+ Lens(g,1,1,w-2,h-2,18,86);
  foreach(ToolStripItem entry in popup.Items){
  var item=entry as ToolStripMenuItem;
  int cy=entry.Bounds.Top+entry.Height/2;
  if(item==null){using(var sep=new Pen(A(84,0xffffff),.7f))g.DrawLine(sep,16,cy,w-16,cy);continue;}
- if(item.Selected||item.Pressed||item.Checked)Lens(g,6,entry.Bounds.Top+1,w-12,entry.Height-2,12,item.Selected?140:64);
+ if(item.Selected||item.Pressed||item.Checked)Lens(g,6,entry.Bounds.Top+1,w-12,entry.Height-2,12,item.Selected?98:48);
  string text=item.Text;
  int index=Array.IndexOf(themes,text);
  if(item.Checked){
@@ -429,7 +474,7 @@ class Mini:Form{
  protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){
  var g=e.Graphics;var area=e.ToolStrip.ClientRectangle;if(area.Width<2||area.Height<2)return;
  using(var b=new LinearGradientBrush(area,A(255,app.upper[app.theme]),A(255,app.lower[app.theme]),65f))g.FillRectangle(b,area);
- using(var veil=new LinearGradientBrush(area,A(32,0xffffff),A(90,0x080f20),90f))g.FillRectangle(veil,area);}
+ using(var veil=new LinearGradientBrush(area,A(126,0x0d0e19),A(144,0x080f20),90f))g.FillRectangle(veil,area);}
  protected override void OnRenderImageMargin(ToolStripRenderEventArgs e){}
  protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
  var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;int w=e.ToolStrip.Width,h=e.ToolStrip.Height;
@@ -478,7 +523,7 @@ class Mini:Form{
  settings.DropDownItems.Add(Choices("Saydamlık",fades,()=>fade,v=>fade=v));
  settings.DropDownItems.Add(Choices("Tema",new[]{0,1,2,3,4,5},()=>theme,v=>theme=v));
  settings.DropDownItems.Add(new ToolStripSeparator());
- settings.DropDownItems.Add("Varsayılan görünüme dön",null,(o,e)=>{zoom=100;fade=22;theme=0;ApplyPrefs();});
+ settings.DropDownItems.Add("Varsayılan görünüme dön",null,(o,e)=>{zoom=100;fade=DefaultFade;theme=DefaultTheme;ApplyPrefs();});
  return settings;}
  MouseEventArgs Logical(MouseEventArgs e){return new MouseEventArgs(e.Button,e.Clicks,(int)(e.X*100.0/zoom),(int)(e.Y*100.0/zoom),e.Delta);}
  readonly NotifyIcon rescue=new NotifyIcon();
@@ -569,8 +614,7 @@ class Mini:Form{
  if(drag.Y<48&&drag.X>=278){if(expanded&&CloseHit(drag)&&CloseHit(e.Location))Close();return;}
  if(drag.Y<48){OpenMusic(drag.X>=246,drag.X>=246);return;}
  if(drag.X<36||drag.X>70||e.Y<48||e.X<36||e.X>70)return;
- if(session==null&&waiting==null){OpenMusic();return;}
- if(waiting!=null)return;try{if(!await RunOp(session.TryTogglePlayPauseAsync()))SelectMusic();}catch{SelectMusic();}}
+ await ControlTrack();}
  int vol=-1;
   int queuedVolume=-1;
  bool adjusting;

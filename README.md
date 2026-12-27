@@ -1,6 +1,8 @@
 <div align="center">
 <h1>Music Mini & Spotify Mini</h1>
 <p>Windows 11 için iki küçük, saydam müzik kumandası. Oyundan çıkmadan şarkı değiştir, ses seviyesini ayarla ve ara.</p>
+<img src="docs/controls.png" width="620" alt="Mor kristal temasıyla oynatma, süre ve ses kontrolleri">
+<p><strong>Mor kristal · %10 saydamlık</strong><br>İki widget da ilk kurulumda bu görünümle açılır. Kayıtlı ayarların güncellemede korunur.</p>
 <table>
 <tr>
 <td align="center" width="300"><img src="assets/MusicMini.png" width="88" alt="Music Mini"><br><strong>YouTube Music Mini</strong><br>Chrome web uygulaması<br><br><a href="https://github.com/MyMoosh/youtubemusicfreewidget-/releases/latest/download/MusicMini-Setup.exe"><b>YouTube Music Mini indir (.exe)</b></a></td>
@@ -8,8 +10,24 @@
 </tr>
 </table>
 <p><a href="https://github.com/MyMoosh/youtubemusicfreewidget-/releases/latest">Sürüm notları ve SHA-256 değerleri</a> · Windows 11 x64</p>
-<img src="docs/controls.png" width="411" alt="Music Mini oynatma ve ses kontrolleri">
+
 </div>
+
+## Mor kristal
+
+<div align="center">
+<img src="docs/compact.png" width="360" alt="Fare uzaktayken görünen küçük oynatıcı">
+</div>
+
+Fareyi uzaklaştırdığında yalnızca parça bilgileri görünür. Üzerine geldiğinde oynatma, ses ve süre kontrolleri açılır. Menülerin zemini widget’ın saydamlığından bağımsızdır.
+
+<div align="center">
+<img src="docs/menu.png" height="268" alt="Koyu zeminli sağ tık menüsü"> &nbsp; <img src="docs/themes.png" height="268" alt="Altı tema arasından seçili Mor kristal">
+</div>
+
+Dişliden **Tema** veya **Saydamlık** seçeneğini değiştir. **Varsayılan görünüme dön** ile Mor kristal, %10 saydamlık ve %100 boyut geri gelir.
+
+_Görseller widget’ın kendi çizim koduyla oluşturuldu. Şarkı bilgileri ve arka plan örnektir._
 
 ## Kurulum
 
@@ -18,7 +36,7 @@
 - **YouTube Music Mini** için `MusicMini-Setup.exe` dosyasını çalıştır. Kurucu gerekirse [YouTube Music](https://music.youtube.com/) yükleme penceresini Chrome’da açmayı dener. Yüklemeyi onayla. Pencere açılmazsa [kurulum videosuna](https://youtube.com/shorts/m8-C2w8IstU?si=iKUHVoSqv5-iPaTj) bak.
 - **Spotify Mini** için `SpotifyMini-Setup.exe` dosyasını çalıştır. Spotify eksikse kurucu [resmi indirme sayfasını](https://www.spotify.com/download/windows/) açar. Spotify’ı yükleyip oturum aç. Kurucu uygulamayı algıladığında devam eder.
 
-Başlat menüsünden widget’ı aç ve ilk şarkıyı müzik uygulamasında başlat. Kurulum dosyaları dijital olarak imzalanmadı. Windows uyarı gösterebilir. Sürümdeki `SHA256SUMS.txt` dosyası her iki kurucunun SHA-256 değerlerini içerir.
+Başlat menüsünden widget’ı aç. Müzik penceresi öne gelmez. Oynatıcı son parçayı bildiriyorsa bilgileri widget’ta görürsün. Henüz parça seçilmediyse başlığa tıklayıp müzik uygulamasından bir şarkı seç. Kurulum dosyaları dijital olarak imzalanmadı. Windows uyarı gösterebilir. Sürümdeki `SHA256SUMS.txt` dosyası her iki kurucunun SHA-256 değerlerini içerir.
 
 ## Kontroller
 
@@ -32,12 +50,6 @@ Başlat menüsünden widget’ı aç ve ilk şarkıyı müzik uygulamasında ba�
 | Alt + K | Oyun kilidini değiştirir. Kilitliyken tıklamalar oyuna geçer. |
 
 **İki widget aynı anda açıksa** Alt + K’yi önce açılan widget alır. Spotify Mini, Alt + K doluysa Alt + S’yi dener. YouTube Music Mini’yi önce başlatırsan iki kısayolu da kullanabilirsin. Etkin kısayolu sağ tık menüsünde görebilirsin. Bildirim alanındaki simge de kilidi açar.
-
-| Music Mini küçük görünüm | Sağ tık menüsü |
-| --- | --- |
-| ![Küçük oynatıcı](docs/compact.png) | ![Widget menüsü](docs/menu.png) |
-
-Görseller Music Mini’nin çizim kodundan örnek şarkı bilgileriyle üretildi.
 
 ## Bilinen sınırlar
 
